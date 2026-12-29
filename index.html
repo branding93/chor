@@ -350,6 +350,66 @@
           </div>
         </section>
 
+        <section id="sync-section" class="stats-section sync-section" aria-labelledby="sync-heading">
+          <button
+            type="button"
+            id="sync-toggle-btn"
+            class="stats-toggle-head"
+            aria-expanded="false"
+            aria-controls="sync-section-body"
+          >
+            <div class="stats-head-left">
+              <h3 id="sync-heading" class="stats-section-title">GitHub-Sync</h3>
+              <span id="sync-status-sub" class="stats-head-sub">Lesemodus · Token für Auto-Sync einrichten</span>
+            </div>
+            <svg class="stats-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="6 9 12 15 18 9"></polyline>
+            </svg>
+          </button>
+
+          <div id="sync-section-body" class="stats-section-body" hidden>
+            <div id="sync-message" class="sync-message" hidden></div>
+
+            <div class="sync-action-btns">
+              <button type="button" id="sync-pull-btn" class="btn btn-secondary">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="23 4 23 10 17 10"></polyline>
+                  <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+                </svg>
+                <span>Abrufen</span>
+              </button>
+              <button type="button" id="sync-push-btn" class="btn btn-secondary" disabled>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="17 8 12 3 7 8"></polyline>
+                  <line x1="12" y1="3" x2="12" y2="15"></line>
+                </svg>
+                <span>Jetzt pushen</span>
+              </button>
+            </div>
+
+            <div class="sync-token-box">
+              <label class="sync-field-label" for="sync-token-input">GitHub Personal Access Token (<code>branding93/chor</code>)</label>
+              <input
+                type="password"
+                id="sync-token-input"
+                class="session-label-input sync-token-input"
+                placeholder="github_pat_…"
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <div class="sync-token-actions">
+                <button type="button" id="sync-save-token-btn" class="btn btn-primary">Verbinden &amp; testen</button>
+                <button type="button" id="sync-clear-token-btn" class="btn btn-secondary" hidden>Trennen</button>
+              </div>
+            </div>
+
+            <p class="sync-help">
+              Einmalig auf GitHub unter <strong>Settings → Developer settings → Fine-grained tokens</strong> einen Token nur für <code>branding93/chor</code> mit Berechtigung <strong>Contents: Read and write</strong> erstellen. Der Token wird ausschließlich lokal auf diesem Gerät gespeichert.
+            </p>
+          </div>
+        </section>
+
         <div class="backup-card">
           <h3 class="backup-title">Anmerkungen, Liedtexte &amp; Backup (JSON)</h3>
           <p class="backup-desc">

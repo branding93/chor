@@ -1748,6 +1748,84 @@ textarea:focus-visible {
   margin-top: 10px;
 }
 
+/* GitHub Sync Card */
+.sync-message {
+  margin-bottom: 10px;
+  padding: 9px 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 0.79rem;
+  line-height: 1.4;
+  color: var(--text-primary);
+}
+
+.sync-message.is-error {
+  border-color: rgba(255, 255, 255, 0.45);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.sync-action-btns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.sync-token-box {
+  margin-top: 13px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.sync-field-label {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.sync-field-label code {
+  text-transform: none;
+  letter-spacing: 0;
+  font-family: var(--font-mono);
+  color: var(--text-primary);
+}
+
+.sync-token-input {
+  margin-top: 7px;
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+}
+
+.sync-token-actions {
+  margin-top: 8px;
+  display: flex;
+  gap: 8px;
+}
+
+.sync-token-actions .btn-primary {
+  flex: 1;
+}
+
+.sync-help {
+  margin: 12px 0 0;
+  font-size: 0.75rem;
+  line-height: 1.48;
+  color: var(--text-muted);
+}
+
+.sync-help strong {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.sync-help code {
+  font-family: var(--font-mono);
+  color: var(--text-secondary);
+}
+
 .backup-card {
   margin-top: 18px;
   padding: 15px;

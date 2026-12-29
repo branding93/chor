@@ -10,6 +10,13 @@ import {
   copyTextToClipboard,
   downloadFile
 } from './storage.js';
+import {
+  loadSyncConfig,
+  saveSyncConfig,
+  fetchRemoteHistory,
+  pushRemoteHistory,
+  testGitHubConnection
+} from './github-sync.js';
 
 let repertoire = [];
 let staticNotesById = new Map();
@@ -35,6 +42,10 @@ const state = {
   statsFilter: 'all',
   statsSort: 'desc',
   statsShowAll: false,
+  syncOpen: false,
+  syncBusy: false,
+  syncFeedback: null,
+  syncConfig: loadSyncConfig(),
   openHistoryDates: new Set(),
   expandedSongIds: new Set(),
   drawerTabs: new Map(),
@@ -117,6 +128,16 @@ const els = {
   statsList: document.getElementById('stats-list'),
   statsEmpty: document.getElementById('stats-empty'),
   statsToggleAllBtn: document.getElementById('stats-toggle-all-btn'),
+  syncSection: document.getElementById('sync-section'),
+  syncToggleBtn: document.getElementById('sync-toggle-btn'),
+  syncSectionBody: document.getElementById('sync-section-body'),
+  syncStatusSub: document.getElementById('sync-status-sub'),
+  syncMessage: document.getElementById('sync-message'),
+  syncPullBtn: document.getElementById('sync-pull-btn'),
+  syncPushBtn: document.getElementById('sync-push-btn'),
+  syncTokenInput: document.getElementById('sync-token-input'),
+  syncSaveTokenBtn: document.getElementById('sync-save-token-btn'),
+  syncClearTokenBtn: document.getElementById('sync-clear-token-btn'),
   exportNotesJsonBtn: document.getElementById('export-notes-json-btn'),
   exportLyricsJsonBtn: document.getElementById('export-lyrics-json-btn'),
   exportJsonBtn: document.getElementById('export-json-btn'),
@@ -332,15 +353,38 @@ function updateWorkingDraft(mutator) {
   persistStorage(STORAGE_KEYS.drafts, state.drafts);
 }
 
+function sanitizeHistoryMap(rawHistory) {
+  const clean = {};
+  if (!rawHistory || typeof rawHistory !== 'object' || Array.isArray(rawHistory)) return clean;
+  Object.entries(rawHistory).forEach(([dateKey, sess]) => {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dateKey) && sess && Array.isArray(sess.songIds)) {
+      const normalized = sanitizeSession(dateKey, sess, 'probe');
+      if (normalized.songIds.length > 0) {
+        clean[dateKey] = {
+          date: dateKey,
+          type: normalized.type,
+          label: normalized.label.trim(),
+          dayNote: normalized.dayNote.replace(/\r\n/g, '\n').trim(),
+          songIds: normalized.songIds,
+          songNotes: normalized.songNotes,
+          savedAt: normalized.savedAt || normalized.updatedAt || new Date().toISOString()
+        };
+      }
+    }
+  });
+  return clean;
+}
+
 function saveCurrentSetlistToHistory() {
   const working = getWorkingSession(state.activeDate);
   if (working.songIds.length === 0) return;
 
+  const dateIso = state.activeDate;
   const songIds = working.songIds.slice();
   const songNotes = sanitizeSongNotes(working.songNotes, new Set(songIds));
 
-  state.history[state.activeDate] = {
-    date: state.activeDate,
+  state.history[dateIso] = {
+    date: dateIso,
     type: working.type,
     label: working.label.trim(),
     dayNote: working.dayNote.replace(/\r\n/g, '\n').trim(),
@@ -349,12 +393,16 @@ function saveCurrentSetlistToHistory() {
     savedAt: new Date().toISOString()
   };
 
-  delete state.drafts[state.activeDate];
+  delete state.drafts[dateIso];
   persistStorage(STORAGE_KEYS.history, state.history);
   persistStorage(STORAGE_KEYS.drafts, state.drafts);
 
   renderAll();
-  showToast(`Setlist vom ${formatDateNumeric(state.activeDate)} in Historie gespeichert.`);
+  showToast(`Setlist vom ${formatDateNumeric(dateIso)} in Historie gespeichert.`);
+
+  if (state.syncConfig.token) {
+    syncPushToGitHub(`Update history ${dateIso}`);
+  }
 }
 
 function persistPrefs() {
@@ -1099,6 +1147,250 @@ function renderHistory() {
 
   // Statistik immer über die gesamte Historie auswerten (unabhängig vom Jahr/Monat-Filter)
   renderHistoryStats(allSaved);
+  renderSyncCard();
+}
+
+/* ---------- GitHub Sync UI & Operations ---------- */
+function formatSyncTimestamp(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const today = getTodayISO();
+  const datePart = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const timeStr = new Intl.DateTimeFormat('de-DE', {
+    hour: '2-digit',
+    minute: '2-digit'
+  }).format(d);
+  if (datePart === today) return `Heute ${timeStr}`;
+  return `${formatDateNumeric(datePart)} ${timeStr}`;
+}
+
+function renderSyncCard() {
+  const cfg = state.syncConfig;
+  const hasToken = Boolean(cfg.token);
+
+  els.syncSection.classList.toggle('is-open', state.syncOpen);
+  els.syncToggleBtn.setAttribute('aria-expanded', String(state.syncOpen));
+  els.syncSectionBody.hidden = !state.syncOpen;
+
+  if (state.syncBusy) {
+    els.syncStatusSub.textContent = 'Synchronisiere mit GitHub…';
+  } else if (hasToken) {
+    if (cfg.pendingSync) {
+      els.syncStatusSub.textContent = 'Ausstehend · Lokale Änderungen noch nicht gepusht';
+    } else if (cfg.lastSyncAt) {
+      els.syncStatusSub.textContent = `Verbunden · Synchron (${formatSyncTimestamp(cfg.lastSyncAt)})`;
+    } else {
+      els.syncStatusSub.textContent = `Verbunden · ${cfg.owner}/${cfg.repo}`;
+    }
+  } else {
+    els.syncStatusSub.textContent = 'Lesemodus · Token für Auto-Sync einrichten';
+  }
+
+  if (state.syncFeedback && state.syncFeedback.text) {
+    els.syncMessage.hidden = false;
+    els.syncMessage.textContent = state.syncFeedback.text;
+    els.syncMessage.classList.toggle('is-error', Boolean(state.syncFeedback.isError));
+  } else {
+    els.syncMessage.hidden = true;
+  }
+
+  els.syncPullBtn.disabled = state.syncBusy;
+  els.syncPushBtn.disabled = !hasToken || state.syncBusy;
+  els.syncSaveTokenBtn.disabled = state.syncBusy;
+  els.syncClearTokenBtn.disabled = state.syncBusy;
+  els.syncClearTokenBtn.hidden = !hasToken;
+
+  els.syncTokenInput.placeholder = hasToken
+    ? 'Token gespeichert (neu eingeben zum Ändern)'
+    : 'github_pat_…';
+}
+
+async function syncPullFromGitHub({ silent = false } = {}) {
+  if (!silent) {
+    state.syncBusy = true;
+    state.syncFeedback = null;
+    renderSyncCard();
+  }
+
+  const res = await fetchRemoteHistory(state.syncConfig);
+
+  if (!silent) {
+    state.syncBusy = false;
+  }
+
+  if (res.ok) {
+    const remoteMap = sanitizeHistoryMap(res.history);
+    const hasRemoteData = Object.keys(remoteMap).length > 0 || Boolean(res.updatedAt);
+
+    if (hasRemoteData) {
+      if (state.syncConfig.pendingSync) {
+        state.history = { ...remoteMap, ...state.history };
+      } else {
+        state.history = remoteMap;
+      }
+      persistStorage(STORAGE_KEYS.history, state.history);
+    }
+
+    if (res.updatedAt && !state.syncConfig.pendingSync) {
+      state.syncConfig.lastSyncAt = res.updatedAt;
+      saveSyncConfig(state.syncConfig);
+    }
+
+    if (!silent) {
+      const count = Object.keys(state.history).length;
+      state.syncFeedback = {
+        text: `Aktueller Stand geladen (${count} ${count === 1 ? 'Tag' : 'Tage'} in der Historie).`,
+        isError: false
+      };
+      showToast('Historie von GitHub abgerufen.');
+    }
+    renderAll();
+    return { ok: true, remoteMap };
+  }
+
+  if (!silent) {
+    state.syncFeedback = {
+      text: res.error || 'Abrufen von GitHub fehlgeschlagen.',
+      isError: true
+    };
+    renderSyncCard();
+    showToast(res.error || 'Abrufen fehlgeschlagen.');
+  }
+  return { ok: false, error: res.error };
+}
+
+async function syncPushToGitHub(commitMessage = 'Update Metal Chor history', { silent = false } = {}) {
+  if (!state.syncConfig.token) return { ok: false };
+
+  state.syncBusy = true;
+  renderSyncCard();
+
+  const res = await pushRemoteHistory(state.syncConfig, state.history, commitMessage);
+  state.syncBusy = false;
+
+  if (res.ok) {
+    state.syncConfig.lastSyncAt = res.updatedAt;
+    state.syncConfig.pendingSync = false;
+    saveSyncConfig(state.syncConfig);
+    state.syncFeedback = {
+      text: `Historie erfolgreich in ${state.syncConfig.owner}/${state.syncConfig.repo} gespeichert.`,
+      isError: false
+    };
+    renderSyncCard();
+    if (!silent) {
+      showToast('Historie mit GitHub synchronisiert.');
+    }
+    return { ok: true };
+  }
+
+  state.syncConfig.pendingSync = true;
+  saveSyncConfig(state.syncConfig);
+  state.syncFeedback = {
+    text: res.error || 'GitHub-Sync fehlgeschlagen (lokal gespeichert).',
+    isError: true
+  };
+  renderSyncCard();
+  if (!silent) {
+    showToast(res.error || 'Offline – lokal gespeichert.');
+  }
+  return { ok: false, error: res.error };
+}
+
+async function handleSaveGitHubToken() {
+  const tokenValue = els.syncTokenInput.value.trim();
+  if (!tokenValue) {
+    state.syncFeedback = {
+      text: 'Bitte einen GitHub Personal Access Token eingeben.',
+      isError: true
+    };
+    renderSyncCard();
+    els.syncTokenInput.focus();
+    return;
+  }
+
+  const candidate = { ...state.syncConfig, token: tokenValue };
+  state.syncBusy = true;
+  state.syncFeedback = { text: 'Prüfe Verbindung zu GitHub…', isError: false };
+  renderSyncCard();
+
+  const check = await testGitHubConnection(candidate);
+  if (!check.ok) {
+    state.syncBusy = false;
+    state.syncFeedback = { text: check.error, isError: true };
+    renderSyncCard();
+    showToast(check.error);
+    return;
+  }
+
+  // Token ist gültig -> lokal sichern und Eingabefeld leeren
+  state.syncConfig.token = tokenValue;
+  saveSyncConfig(state.syncConfig);
+  els.syncTokenInput.value = '';
+
+  // Erst zentralen Stand holen, mit ggf. vorhandenen lokalen Tagen zusammenführen
+  const localBefore = sanitizeHistoryMap(state.history);
+  const pullRes = await fetchRemoteHistory(state.syncConfig);
+  const remoteMap = pullRes.ok ? sanitizeHistoryMap(pullRes.history) : {};
+
+  const merged = { ...remoteMap, ...localBefore };
+  const mergedKeys = Object.keys(merged);
+  const remoteKeys = Object.keys(remoteMap);
+  const hasLocalAdditions = mergedKeys.some((k) => !remoteMap[k])
+    || JSON.stringify(merged) !== JSON.stringify(remoteMap);
+
+  state.history = merged;
+  persistStorage(STORAGE_KEYS.history, state.history);
+
+  if (mergedKeys.length > 0 && hasLocalAdditions) {
+    const pushRes = await pushRemoteHistory(state.syncConfig, state.history, 'Sync local Metal Chor history');
+    state.syncBusy = false;
+    if (pushRes.ok) {
+      state.syncConfig.lastSyncAt = pushRes.updatedAt;
+      state.syncConfig.pendingSync = false;
+      saveSyncConfig(state.syncConfig);
+      state.syncFeedback = {
+        text: `Verbunden mit ${check.repoFullName} – ${mergedKeys.length} ${mergedKeys.length === 1 ? 'Tag' : 'Tage'} synchronisiert.`,
+        isError: false
+      };
+      renderAll();
+      showToast('Mit GitHub verbunden & synchronisiert.');
+      return;
+    }
+    state.syncConfig.pendingSync = true;
+    saveSyncConfig(state.syncConfig);
+    state.syncFeedback = {
+      text: `Verbunden mit ${check.repoFullName}, aber Upload fehlgeschlagen: ${pushRes.error}`,
+      isError: true
+    };
+    renderAll();
+    return;
+  }
+
+  state.syncBusy = false;
+  state.syncConfig.lastSyncAt = pullRes.updatedAt || new Date().toISOString();
+  state.syncConfig.pendingSync = false;
+  saveSyncConfig(state.syncConfig);
+  state.syncFeedback = {
+    text: `Verbunden mit ${check.repoFullName} (${remoteKeys.length} ${remoteKeys.length === 1 ? 'Tag' : 'Tage'} geladen). Auto-Sync ist aktiv.`,
+    isError: false
+  };
+  renderAll();
+  showToast('GitHub-Sync aktiviert.');
+}
+
+function handleClearGitHubToken() {
+  if (!window.confirm('GitHub-Token von diesem Gerät entfernen? Deine lokale Historie bleibt erhalten.')) return;
+  state.syncConfig.token = '';
+  state.syncConfig.pendingSync = false;
+  saveSyncConfig(state.syncConfig);
+  els.syncTokenInput.value = '';
+  state.syncFeedback = {
+    text: 'Token entfernt. Die App arbeitet auf diesem Gerät im Lesemodus.',
+    isError: false
+  };
+  renderSyncCard();
+  showToast('GitHub-Token entfernt.');
 }
 
 function renderAll() {
@@ -1402,6 +1694,10 @@ function saveDaySongNoteFromSheet() {
   } else {
     showToast('Tages-Anmerkung entfernt.');
   }
+
+  if (updatedHistory && state.syncConfig.token) {
+    syncPushToGitHub(`Update song note ${targetDate}`);
+  }
 }
 
 function clearDaySongNoteFromSheet() {
@@ -1409,10 +1705,14 @@ function clearDaySongNoteFromSheet() {
   const songId = state.dayNoteSongId;
   const targetDate = state.dayNoteDate || state.activeDate;
 
-  applyDaySongNote(targetDate, songId, '');
+  const updatedHistory = applyDaySongNote(targetDate, songId, '');
   closeDaySongNoteSheet();
   renderAll();
   showToast('Tages-Anmerkung entfernt.');
+
+  if (updatedHistory && state.syncConfig.token) {
+    syncPushToGitHub(`Clear song note ${targetDate}`);
+  }
 }
 
 /* ---------- Navigation & Session Actions ---------- */
@@ -1723,6 +2023,32 @@ function bindEvents() {
       persistStorage(STORAGE_KEYS.history, state.history);
       renderAll();
       showToast('Eintrag aus Historie gelöscht.');
+      if (state.syncConfig.token) {
+        syncPushToGitHub(`Delete history ${date}`);
+      }
+    }
+  });
+
+  // GitHub Sync controls
+  els.syncToggleBtn.addEventListener('click', () => {
+    state.syncOpen = !state.syncOpen;
+    renderSyncCard();
+  });
+
+  els.syncPullBtn.addEventListener('click', () => {
+    syncPullFromGitHub({ silent: false });
+  });
+
+  els.syncPushBtn.addEventListener('click', () => {
+    syncPushToGitHub('Manual sync Metal Chor history');
+  });
+
+  els.syncSaveTokenBtn.addEventListener('click', handleSaveGitHubToken);
+  els.syncClearTokenBtn.addEventListener('click', handleClearGitHubToken);
+  els.syncTokenInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      handleSaveGitHubToken();
     }
   });
 
@@ -1833,6 +2159,7 @@ function bindEvents() {
         }
 
         const importedHistory = parsed.history || parsed.sessions;
+        let importedHistoryCount = 0;
         if (importedHistory && typeof importedHistory === 'object') {
           Object.entries(importedHistory).forEach(([dateKey, sess]) => {
             if (/^\d{4}-\d{2}-\d{2}$/.test(dateKey) && sess && Array.isArray(sess.songIds)) {
@@ -1848,6 +2175,7 @@ function bindEvents() {
                   savedAt: sess.savedAt || sess.updatedAt || new Date().toISOString()
                 };
                 importedCount++;
+                importedHistoryCount++;
               }
             }
           });
@@ -1856,6 +2184,10 @@ function bindEvents() {
 
         renderAll();
         showToast(importedCount > 0 ? 'JSON-Daten erfolgreich eingelesen.' : 'Keine neuen Daten gefunden.');
+
+        if (importedHistoryCount > 0 && state.syncConfig.token) {
+          syncPushToGitHub('Import Metal Chor history');
+        }
       } catch {
         showToast('Ungültige JSON-Datei.');
       }
@@ -1974,6 +2306,9 @@ async function init() {
     }
 
     renderAll();
+
+    // Zentrale Historie aus GitHub (data/history.json) im Hintergrund abrufen
+    syncPullFromGitHub({ silent: true });
   } catch (err) {
     console.error('Initialisierung fehlgeschlagen:', err);
     els.repertoireList.innerHTML = `
