@@ -28,10 +28,15 @@ const state = {
   historyFilter: 'all',
   openHistoryDates: new Set(),
   expandedSongIds: new Set(),
+  drawerTabs: new Map(),
   editingSongId: null,
+  lyricsSongId: null,
+  lyricsMode: 'read',
+  lyricsFontSize: Math.min(24, Math.max(13, Number(savedPrefs.lyricsFontSize) || 16)),
   history: loadJSON(STORAGE_KEYS.history, {}),
   drafts: loadJSON(STORAGE_KEYS.drafts, {}),
-  customNotes: loadJSON(STORAGE_KEYS.notes, {})
+  customNotes: loadJSON(STORAGE_KEYS.notes, {}),
+  lyrics: loadJSON(STORAGE_KEYS.lyrics, {})
 };
 
 const els = {
@@ -55,6 +60,7 @@ const els = {
   countAll: document.getElementById('count-all'),
   countSelected: document.getElementById('count-selected'),
   countNoted: document.getElementById('count-noted'),
+  countLyrics: document.getElementById('count-lyrics'),
   sortSelect: document.getElementById('repertoire-sort'),
   repertoireList: document.getElementById('repertoire-list'),
   repertoireEmpty: document.getElementById('repertoire-empty'),
@@ -83,6 +89,7 @@ const els = {
   historyList: document.getElementById('history-list'),
   historyEmpty: document.getElementById('history-empty'),
   exportNotesJsonBtn: document.getElementById('export-notes-json-btn'),
+  exportLyricsJsonBtn: document.getElementById('export-lyrics-json-btn'),
   exportJsonBtn: document.getElementById('export-json-btn'),
   importJsonBtn: document.getElementById('import-json-btn'),
   importJsonInput: document.getElementById('import-json-input'),
@@ -107,6 +114,24 @@ const els = {
   sheetResetBtn: document.getElementById('sheet-reset-btn'),
   sheetSaveBtn: document.getElementById('sheet-save-btn'),
   sheetCloseBtn: document.getElementById('sheet-close-btn'),
+
+  lyricsBackdrop: document.getElementById('lyrics-sheet-backdrop'),
+  lyricsSongNr: document.getElementById('lyrics-song-nr'),
+  lyricsSongTitle: document.getElementById('lyrics-song-title'),
+  lyricsSongArtist: document.getElementById('lyrics-song-artist'),
+  lyricsCloseBtn: document.getElementById('lyrics-close-btn'),
+  lyricsReaderToolbar: document.getElementById('lyrics-reader-toolbar'),
+  lyricsZoomOutBtn: document.getElementById('lyrics-zoom-out-btn'),
+  lyricsZoomInBtn: document.getElementById('lyrics-zoom-in-btn'),
+  lyricsSwitchEditBtn: document.getElementById('lyrics-switch-edit-btn'),
+  lyricsReaderBody: document.getElementById('lyrics-reader-body'),
+  lyricsReaderText: document.getElementById('lyrics-reader-text'),
+  lyricsEditorBody: document.getElementById('lyrics-editor-body'),
+  lyricsTextarea: document.getElementById('lyrics-textarea'),
+  lyricsLocalHint: document.getElementById('lyrics-local-hint'),
+  lyricsEditorActions: document.getElementById('lyrics-editor-actions'),
+  lyricsDeleteBtn: document.getElementById('lyrics-delete-btn'),
+  lyricsSaveBtn: document.getElementById('lyrics-save-btn'),
 
   toast: document.getElementById('toast')
 };
@@ -155,6 +180,10 @@ function getEffectiveNote(songId) {
 
 function isCustomNote(songId) {
   return Object.prototype.hasOwnProperty.call(state.customNotes, songId);
+}
+
+function getLyrics(songId) {
+  return typeof state.lyrics[songId] === 'string' ? state.lyrics[songId] : '';
 }
 
 /* ---------- Session & History Helpers ---------- */
@@ -251,7 +280,8 @@ function saveCurrentSetlistToHistory() {
 function persistPrefs() {
   persistStorage(STORAGE_KEYS.prefs, {
     lastType: state.activeType,
-    sort: state.sort
+    sort: state.sort,
+    lyricsFontSize: state.lyricsFontSize
   });
 }
 
@@ -286,6 +316,22 @@ function buildNotesJsonPayload() {
       id: song.id,
       title: song.title,
       note: getEffectiveNote(song.id).trim()
+    }))
+  };
+}
+
+function buildLyricsJsonPayload() {
+  return {
+    app: 'Metal Chor Liedtexte',
+    schemaVersion: 1,
+    description: 'Private Liedtext-Sammlung zum lokalen Import/Export im Chor (nicht für öffentliche Repositories bestimmt).',
+    exportedAt: new Date().toISOString(),
+    songs: repertoire.map((song) => ({
+      nr: song.nr,
+      id: song.id,
+      title: song.title,
+      artist: song.artist,
+      lyrics: getLyrics(song.id).trim()
     }))
   };
 }
@@ -341,9 +387,11 @@ function renderRepertoire() {
   els.sortSelect.value = state.sort;
 
   const notedCount = repertoire.filter((s) => getEffectiveNote(s.id).trim().length > 0).length;
+  const lyricsCount = repertoire.filter((s) => getLyrics(s.id).trim().length > 0).length;
   els.countAll.textContent = String(repertoire.length);
   els.countSelected.textContent = String(selectedSet.size);
   els.countNoted.textContent = String(notedCount);
+  els.countLyrics.textContent = String(lyricsCount);
 
   els.filterChips.forEach((chip) => {
     chip.setAttribute('aria-pressed', String(chip.dataset.filter === state.filter));
@@ -351,10 +399,12 @@ function renderRepertoire() {
 
   let songs = repertoire.filter((song) => {
     const note = getEffectiveNote(song.id).trim();
+    const lyrics = getLyrics(song.id).trim();
     if (state.filter === 'selected' && !selectedSet.has(song.id)) return false;
     if (state.filter === 'noted' && !note) return false;
+    if (state.filter === 'lyrics' && !lyrics) return false;
     if (query) {
-      const haystack = `${song.nr} ${song.title} ${song.artist} ${note}`.toLowerCase();
+      const haystack = `${song.nr} ${song.title} ${song.artist} ${note} ${lyrics}`.toLowerCase();
       return haystack.includes(query);
     }
     return true;
@@ -380,8 +430,76 @@ function renderRepertoire() {
     const isSelected = selectedSet.has(song.id);
     const isExpanded = state.expandedSongIds.has(song.id);
     const note = getEffectiveNote(song.id).trim();
+    const lyrics = getLyrics(song.id).trim();
     const hasNote = note.length > 0;
+    const hasLyrics = lyrics.length > 0;
+    const hasAnyDetail = hasNote || hasLyrics;
     const noteSource = isCustomNote(song.id) ? 'Lokal angepasst' : 'Aus notes.json';
+    const activeDrawerTab = state.drawerTabs.get(song.id) || 'notes';
+
+    let drawerBodyMarkup = '';
+    if (isExpanded) {
+      const tabContent = activeDrawerTab === 'lyrics'
+        ? (hasLyrics
+          ? `
+              <pre class="song-lyrics-preview">${escapeHtml(lyrics)}</pre>
+              <div class="song-note-drawer-footer">
+                <span class="song-note-source">Lokal gespeichert</span>
+                <div class="song-drawer-actions">
+                  <button type="button" class="song-note-edit-link is-primary" data-action="open-lyrics-read" data-song-id="${song.id}">Lesemodus</button>
+                  <button type="button" class="song-note-edit-link" data-action="open-lyrics-edit" data-song-id="${song.id}">Bearbeiten</button>
+                </div>
+              </div>
+            `
+          : `
+              <p class="song-note-drawer-empty">Noch kein Liedtext hinterlegt (wird nur lokal gespeichert).</p>
+              <div class="song-note-drawer-footer">
+                <span class="song-note-source">Lokal im Browser</span>
+                <button type="button" class="song-note-edit-link" data-action="open-lyrics-edit" data-song-id="${song.id}">Liedtext hinzufügen</button>
+              </div>
+            `)
+        : `
+            ${hasNote
+              ? `<p class="song-note-drawer-text">${escapeHtml(note)}</p>`
+              : '<p class="song-note-drawer-empty">Noch keine Anmerkung hinterlegt.</p>'}
+            <div class="song-note-drawer-footer">
+              <span class="song-note-source">${hasNote ? noteSource : 'Kein Hinweis'}</span>
+              <button type="button" class="song-note-edit-link" data-action="open-note" data-song-id="${song.id}">
+                ${hasNote ? 'Bearbeiten' : 'Anmerkung hinzufügen'}
+              </button>
+            </div>
+          `;
+
+      drawerBodyMarkup = `
+        <div class="song-note-drawer">
+          <div class="drawer-tabs" role="tablist" aria-label="Details zu ${escapeHtml(song.title)}">
+            <button
+              type="button"
+              class="drawer-tab-btn"
+              role="tab"
+              aria-selected="${activeDrawerTab === 'notes'}"
+              data-action="switch-drawer-tab"
+              data-song-id="${song.id}"
+              data-drawer-tab="notes"
+            >
+              Anmerkungen${hasNote ? '<span class="drawer-tab-dot" aria-hidden="true"></span>' : ''}
+            </button>
+            <button
+              type="button"
+              class="drawer-tab-btn"
+              role="tab"
+              aria-selected="${activeDrawerTab === 'lyrics'}"
+              data-action="switch-drawer-tab"
+              data-song-id="${song.id}"
+              data-drawer-tab="lyrics"
+            >
+              Liedtext${hasLyrics ? '<span class="drawer-tab-dot" aria-hidden="true"></span>' : ''}
+            </button>
+          </div>
+          ${tabContent}
+        </div>
+      `;
+    }
 
     return `
       <li class="song-card ${isSelected ? 'is-selected' : ''} ${isExpanded ? 'is-expanded' : ''}" data-song-id="${song.id}">
@@ -407,7 +525,7 @@ function renderRepertoire() {
             data-action="toggle-note-panel"
             data-song-id="${song.id}"
             aria-expanded="${isExpanded}"
-            aria-label="Anmerkung zu ${escapeHtml(song.title)} ${isExpanded ? 'ausblenden' : 'anzeigen'}"
+            aria-label="Anmerkungen und Liedtext zu ${escapeHtml(song.title)} ${isExpanded ? 'ausblenden' : 'anzeigen'}"
           >
             <span class="song-meta">
               <span class="song-title-line">
@@ -420,7 +538,7 @@ function renderRepertoire() {
 
           <button
             type="button"
-            class="song-note-btn ${hasNote ? 'has-note' : ''}"
+            class="song-note-btn ${hasAnyDetail ? 'has-note' : ''}"
             data-action="open-note"
             data-song-id="${song.id}"
             aria-label="Anmerkungen zu ${escapeHtml(song.title)} bearbeiten"
@@ -432,23 +550,11 @@ function renderRepertoire() {
               <line x1="16" y1="13" x2="8" y2="13"></line>
               <line x1="16" y1="17" x2="8" y2="17"></line>
             </svg>
-            ${hasNote ? '<span class="note-dot" aria-hidden="true"></span>' : ''}
+            ${hasAnyDetail ? '<span class="note-dot" aria-hidden="true"></span>' : ''}
           </button>
         </div>
 
-        ${isExpanded ? `
-          <div class="song-note-drawer">
-            ${hasNote
-              ? `<p class="song-note-drawer-text">${escapeHtml(note)}</p>`
-              : '<p class="song-note-drawer-empty">Noch keine Anmerkung hinterlegt.</p>'}
-            <div class="song-note-drawer-footer">
-              <span class="song-note-source">${hasNote ? noteSource : 'Kein Hinweis'}</span>
-              <button type="button" class="song-note-edit-link" data-action="open-note" data-song-id="${song.id}">
-                ${hasNote ? 'Bearbeiten' : 'Anmerkung hinzufügen'}
-              </button>
-            </div>
-          </div>
-        ` : ''}
+        ${drawerBodyMarkup}
       </li>
     `;
   }).join('');
@@ -727,6 +833,111 @@ function resetNoteFromSheet() {
   showToast('Auf Standard aus notes.json zurückgesetzt.');
 }
 
+/* ---------- Lyrics Reader & Editor Sheet (Repertoire) ---------- */
+function renderLyricsSheet() {
+  if (!state.lyricsSongId) return;
+  const song = songById.get(state.lyricsSongId);
+  if (!song) return;
+
+  const text = getLyrics(song.id).trim();
+  const isEdit = state.lyricsMode === 'edit';
+
+  els.lyricsSongNr.textContent = `#${padNr(song.nr)}`;
+  els.lyricsSongTitle.textContent = song.title;
+  els.lyricsSongArtist.textContent = song.artist;
+
+  els.lyricsReaderText.style.setProperty('--lyrics-font-size', `${state.lyricsFontSize}px`);
+  els.lyricsZoomOutBtn.disabled = state.lyricsFontSize <= 13;
+  els.lyricsZoomInBtn.disabled = state.lyricsFontSize >= 24;
+
+  els.lyricsReaderToolbar.hidden = isEdit;
+  els.lyricsReaderBody.hidden = isEdit;
+  els.lyricsEditorBody.hidden = !isEdit;
+  els.lyricsLocalHint.hidden = !isEdit;
+  els.lyricsEditorActions.hidden = !isEdit;
+
+  if (isEdit) {
+    els.lyricsTextarea.value = text;
+    els.lyricsDeleteBtn.hidden = !text;
+  } else {
+    els.lyricsReaderText.textContent = text;
+    els.lyricsReaderBody.scrollTop = 0;
+  }
+}
+
+function openLyricsSheet(songId, mode = 'read') {
+  const song = songById.get(songId);
+  if (!song) return;
+
+  const hasLyrics = getLyrics(songId).trim().length > 0;
+  state.lyricsSongId = songId;
+  state.lyricsMode = mode === 'read' && hasLyrics ? 'read' : 'edit';
+
+  renderLyricsSheet();
+  els.lyricsBackdrop.classList.add('is-open');
+  els.lyricsBackdrop.setAttribute('aria-hidden', 'false');
+  document.body.style.overflow = 'hidden';
+
+  if (state.lyricsMode === 'edit') {
+    setTimeout(() => els.lyricsTextarea.focus(), 60);
+  }
+}
+
+function closeLyricsSheet() {
+  state.lyricsSongId = null;
+  els.lyricsBackdrop.classList.remove('is-open');
+  els.lyricsBackdrop.setAttribute('aria-hidden', 'true');
+  document.body.style.overflow = '';
+}
+
+function saveLyricsFromSheet() {
+  if (!state.lyricsSongId) return;
+  const songId = state.lyricsSongId;
+  const nextText = els.lyricsTextarea.value.replace(/\r\n/g, '\n').trim();
+
+  if (nextText) {
+    state.lyrics[songId] = nextText;
+  } else {
+    delete state.lyrics[songId];
+  }
+
+  persistStorage(STORAGE_KEYS.lyrics, state.lyrics);
+  state.expandedSongIds.add(songId);
+  state.drawerTabs.set(songId, 'lyrics');
+
+  if (nextText) {
+    state.lyricsMode = 'read';
+    renderLyricsSheet();
+    renderAll();
+    showToast('Liedtext lokal gespeichert.');
+  } else {
+    closeLyricsSheet();
+    renderAll();
+    showToast('Liedtext entfernt.');
+  }
+}
+
+function deleteLyricsFromSheet() {
+  if (!state.lyricsSongId) return;
+  const song = songById.get(state.lyricsSongId);
+  if (!song) return;
+  if (!window.confirm(`Gespeicherten Liedtext für „${song.title}“ wirklich löschen?`)) return;
+
+  delete state.lyrics[song.id];
+  persistStorage(STORAGE_KEYS.lyrics, state.lyrics);
+  closeLyricsSheet();
+  renderAll();
+  showToast('Liedtext gelöscht.');
+}
+
+function adjustLyricsFontSize(delta) {
+  const next = Math.min(24, Math.max(13, state.lyricsFontSize + delta));
+  if (next === state.lyricsFontSize) return;
+  state.lyricsFontSize = next;
+  persistPrefs();
+  renderLyricsSheet();
+}
+
 /* ---------- Navigation & Session Actions ---------- */
 function switchTab(tabName) {
   if (!els.panels[tabName]) return;
@@ -840,7 +1051,7 @@ function bindEvents() {
   els.repertoireList.addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-action]');
     if (!btn) return;
-    const { action, songId } = btn.dataset;
+    const { action, songId, drawerTab } = btn.dataset;
     if (action === 'toggle-song') {
       toggleSongSelection(songId);
     } else if (action === 'toggle-note-panel') {
@@ -850,8 +1061,15 @@ function bindEvents() {
         state.expandedSongIds.add(songId);
       }
       renderRepertoire();
+    } else if (action === 'switch-drawer-tab') {
+      state.drawerTabs.set(songId, drawerTab === 'lyrics' ? 'lyrics' : 'notes');
+      renderRepertoire();
     } else if (action === 'open-note') {
       openNoteSheet(songId);
+    } else if (action === 'open-lyrics-read') {
+      openLyricsSheet(songId, 'read');
+    } else if (action === 'open-lyrics-edit') {
+      openLyricsSheet(songId, 'edit');
     }
   });
 
@@ -971,14 +1189,22 @@ function bindEvents() {
     showToast('notes.json exportiert (direkt für data/notes.json nutzbar).');
   });
 
+  // Dedicated private lyrics.json export (for local sharing within the choir)
+  els.exportLyricsJsonBtn.addEventListener('click', () => {
+    const payload = buildLyricsJsonPayload();
+    downloadFile('lyrics.json', JSON.stringify(payload, null, 2), 'application/json;charset=utf-8');
+    showToast('lyrics.json exportiert (zum privaten Teilen & Importieren).');
+  });
+
   // Full backup JSON export
   els.exportJsonBtn.addEventListener('click', () => {
     const payload = {
       app: 'Metal Chor Repertoire',
-      schemaVersion: 2,
+      schemaVersion: 3,
       exportedAt: new Date().toISOString(),
       songs: buildNotesJsonPayload().songs,
       customNotes: state.customNotes,
+      lyrics: state.lyrics,
       history: state.history
     };
     const filename = `metal-chor-backup-${getTodayISO()}.json`;
@@ -1011,6 +1237,7 @@ function bindEvents() {
           persistStorage(STORAGE_KEYS.notes, state.customNotes);
         } else if (Array.isArray(parsed.songs) || Array.isArray(parsed.repertoireNotes)) {
           const list = Array.isArray(parsed.songs) ? parsed.songs : parsed.repertoireNotes;
+          let touchedNotes = false;
           list.forEach((entry) => {
             if (entry && songById.has(entry.id) && typeof entry.note === 'string') {
               const staticNote = getStaticNote(entry.id).trim();
@@ -1020,10 +1247,45 @@ function bindEvents() {
               } else {
                 state.customNotes[entry.id] = incoming;
               }
+              touchedNotes = true;
               importedCount++;
             }
           });
-          persistStorage(STORAGE_KEYS.notes, state.customNotes);
+          if (touchedNotes) {
+            persistStorage(STORAGE_KEYS.notes, state.customNotes);
+          }
+        }
+
+        if (parsed.lyrics && typeof parsed.lyrics === 'object' && !Array.isArray(parsed.lyrics)) {
+          let touchedLyrics = false;
+          Object.entries(parsed.lyrics).forEach(([id, text]) => {
+            if (songById.has(id) && typeof text === 'string') {
+              const trimmed = text.replace(/\r\n/g, '\n').trim();
+              if (trimmed) {
+                state.lyrics[id] = trimmed;
+                touchedLyrics = true;
+                importedCount++;
+              }
+            }
+          });
+          if (touchedLyrics) {
+            persistStorage(STORAGE_KEYS.lyrics, state.lyrics);
+          }
+        } else if (Array.isArray(parsed.songs)) {
+          let touchedLyrics = false;
+          parsed.songs.forEach((entry) => {
+            if (entry && songById.has(entry.id) && typeof entry.lyrics === 'string') {
+              const trimmed = entry.lyrics.replace(/\r\n/g, '\n').trim();
+              if (trimmed) {
+                state.lyrics[entry.id] = trimmed;
+                touchedLyrics = true;
+                importedCount++;
+              }
+            }
+          });
+          if (touchedLyrics) {
+            persistStorage(STORAGE_KEYS.lyrics, state.lyrics);
+          }
         }
 
         const importedHistory = parsed.history || parsed.sessions;
@@ -1062,9 +1324,27 @@ function bindEvents() {
     if (e.target === els.sheetBackdrop) closeNoteSheet();
   });
 
+  els.lyricsCloseBtn.addEventListener('click', closeLyricsSheet);
+  els.lyricsZoomOutBtn.addEventListener('click', () => adjustLyricsFontSize(-2));
+  els.lyricsZoomInBtn.addEventListener('click', () => adjustLyricsFontSize(2));
+  els.lyricsSwitchEditBtn.addEventListener('click', () => {
+    state.lyricsMode = 'edit';
+    renderLyricsSheet();
+    setTimeout(() => els.lyricsTextarea.focus(), 40);
+  });
+  els.lyricsSaveBtn.addEventListener('click', saveLyricsFromSheet);
+  els.lyricsDeleteBtn.addEventListener('click', deleteLyricsFromSheet);
+  els.lyricsBackdrop.addEventListener('click', (e) => {
+    if (e.target === els.lyricsBackdrop) closeLyricsSheet();
+  });
+
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && els.sheetBackdrop.classList.contains('is-open')) {
-      closeNoteSheet();
+    if (e.key === 'Escape') {
+      if (els.lyricsBackdrop.classList.contains('is-open')) {
+        closeLyricsSheet();
+      } else if (els.sheetBackdrop.classList.contains('is-open')) {
+        closeNoteSheet();
+      }
     }
   });
 }

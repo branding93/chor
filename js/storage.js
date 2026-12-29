@@ -2,6 +2,7 @@ export const STORAGE_KEYS = {
   history: 'metalChor_history_v1',
   drafts: 'metalChor_drafts_v1',
   notes: 'metalChor_customNotes_v1',
+  lyrics: 'metalChor_lyrics_v1',
   prefs: 'metalChor_prefs_v1'
 };
 

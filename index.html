@@ -129,6 +129,9 @@
               <button type="button" class="chip" data-filter="noted" aria-pressed="false">
                 Notizen <span class="chip-count" id="count-noted">0</span>
               </button>
+              <button type="button" class="chip" data-filter="lyrics" aria-pressed="false">
+                Texte <span class="chip-count" id="count-lyrics">0</span>
+              </button>
             </div>
 
             <select id="repertoire-sort" class="sort-select" aria-label="Sortierung">
@@ -267,20 +270,29 @@
         </div>
 
         <div class="backup-card">
-          <h3 class="backup-title">Anmerkungen &amp; Backup (JSON)</h3>
+          <h3 class="backup-title">Anmerkungen, Liedtexte &amp; Backup (JSON)</h3>
           <p class="backup-desc">
-            Lade angepasste Lied-Anmerkungen direkt als <code>notes.json</code> für <code>data/notes.json</code> herunter oder sichere bzw. importiere deine komplette Historie.
+            Exportiere Anmerkungen für <code>data/notes.json</code> oder deine privaten Liedtexte als <code>lyrics.json</code> zum Teilen im Chor (Liedtexte werden nur lokal im Browser gespeichert).
           </p>
           <div class="backup-stack">
-            <button type="button" id="export-notes-json-btn" class="btn btn-secondary btn-full">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-                <polyline points="14 2 14 8 20 8"></polyline>
-                <line x1="16" y1="13" x2="8" y2="13"></line>
-                <line x1="16" y1="17" x2="8" y2="17"></line>
-              </svg>
-              <span>notes.json exportieren</span>
-            </button>
+            <div class="backup-btns">
+              <button type="button" id="export-notes-json-btn" class="btn btn-secondary">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                  <polyline points="14 2 14 8 20 8"></polyline>
+                  <line x1="16" y1="13" x2="8" y2="13"></line>
+                  <line x1="16" y1="17" x2="8" y2="17"></line>
+                </svg>
+                <span>notes.json</span>
+              </button>
+              <button type="button" id="export-lyrics-json-btn" class="btn btn-secondary">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+                  <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+                </svg>
+                <span>lyrics.json</span>
+              </button>
+            </div>
             <div class="backup-btns">
               <button type="button" id="export-json-btn" class="btn btn-secondary">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -379,6 +391,56 @@
       <div class="sheet-actions">
         <button type="button" id="sheet-reset-btn" class="btn btn-secondary" hidden>Standard</button>
         <button type="button" id="sheet-save-btn" class="btn btn-primary">Anmerkung speichern</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Lyrics Reader & Editor Bottom Sheet (Repertoire) -->
+  <div id="lyrics-sheet-backdrop" class="sheet-backdrop" role="dialog" aria-modal="true" aria-labelledby="lyrics-song-title" aria-hidden="true">
+    <div class="sheet-dialog sheet-dialog--tall">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-head">
+        <div>
+          <div id="lyrics-song-nr" class="sheet-song-nr">#01</div>
+          <h2 id="lyrics-song-title" class="sheet-title">Song Titel</h2>
+          <p id="lyrics-song-artist" class="sheet-artist">Band</p>
+        </div>
+        <button type="button" id="lyrics-close-btn" class="sheet-close" aria-label="Liedtext schließen">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div id="lyrics-reader-toolbar" class="lyrics-toolbar">
+        <div class="lyrics-zoom-group" role="group" aria-label="Schriftgröße anpassen">
+          <button type="button" id="lyrics-zoom-out-btn" class="zoom-btn" aria-label="Schrift verkleinern">A−</button>
+          <button type="button" id="lyrics-zoom-in-btn" class="zoom-btn" aria-label="Schrift vergrößern">A+</button>
+        </div>
+        <button type="button" id="lyrics-switch-edit-btn" class="song-note-edit-link">Bearbeiten</button>
+      </div>
+
+      <div id="lyrics-reader-body" class="lyrics-body">
+        <pre id="lyrics-reader-text" class="lyrics-reader-text"></pre>
+      </div>
+
+      <div id="lyrics-editor-body" class="lyrics-body" hidden>
+        <textarea
+          id="lyrics-textarea"
+          class="lyrics-textarea"
+          placeholder="Hier deinen Liedtext bzw. dein Chor-Textblatt einfügen…"
+          aria-label="Liedtext bearbeiten"
+        ></textarea>
+      </div>
+
+      <p id="lyrics-local-hint" class="lyrics-local-hint" hidden>
+        Wird nur lokal auf diesem Gerät gespeichert. Zum Teilen im Chor nutze „lyrics.json“ unter Historie.
+      </p>
+
+      <div id="lyrics-editor-actions" class="sheet-actions" hidden>
+        <button type="button" id="lyrics-delete-btn" class="btn btn-secondary" hidden>Löschen</button>
+        <button type="button" id="lyrics-save-btn" class="btn btn-primary">Liedtext speichern</button>
       </div>
     </div>
   </div>
