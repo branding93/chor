@@ -17,10 +17,11 @@ let staticLyricsById = new Map();
 let songById = new Map();
 
 const savedPrefs = loadJSON(STORAGE_KEYS.prefs, {});
+const initialTodayISO = getTodayISO();
 
 const state = {
   activeTab: 'repertoire',
-  activeDate: getTodayISO(),
+  activeDate: initialTodayISO,
   activeType: savedPrefs.lastType === 'konzert' ? 'konzert' : 'probe',
   search: '',
   filter: 'all',
@@ -28,8 +29,8 @@ const state = {
   showPreview: false,
   historyFilter: 'all',
   historySort: 'desc',
-  historyYear: 'all',
-  historyMonth: 'all',
+  historyYear: initialTodayISO.slice(0, 4),
+  historyMonth: initialTodayISO.slice(5, 7),
   statsOpen: false,
   statsFilter: 'all',
   statsSort: 'desc',
@@ -52,6 +53,7 @@ const state = {
 const els = {
   headerSetlistBtn: document.getElementById('header-setlist-btn'),
   headerSelectedCount: document.getElementById('header-selected-count'),
+  sessionBar: document.querySelector('.session-bar'),
   datePrevBtn: document.getElementById('date-prev-btn'),
   dateNextBtn: document.getElementById('date-next-btn'),
   datePickerWrap: document.querySelector('.date-picker-wrap'),
@@ -428,11 +430,13 @@ function renderHeaderAndNav() {
   const count = session.songIds.length;
   const savedDaysCount = Object.values(state.history).filter((s) => s && Array.isArray(s.songIds) && s.songIds.length > 0).length;
   const today = getTodayISO();
+  const isHistoryTab = state.activeTab === 'history';
 
+  els.sessionBar.hidden = isHistoryTab;
   els.dateInput.value = state.activeDate;
   els.dateLabel.textContent = formatDateShort(state.activeDate);
 
-  if (state.activeDate === today) {
+  if (isHistoryTab || state.activeDate === today) {
     els.dateOffsetBanner.hidden = true;
   } else {
     els.dateOffsetBanner.hidden = false;
@@ -1005,8 +1009,9 @@ function renderHistory() {
   els.statDays.textContent = String(allSaved.length);
   els.statPlays.textContent = String(totalPlays);
 
-  // Jahre-Dropdown dynamisch aus allen gespeicherten Tagen füllen
-  const availableYears = Array.from(new Set(allSaved.map((s) => s.date.slice(0, 4))))
+  // Jahre-Dropdown dynamisch aus allen gespeicherten Tagen + aktuellem Jahr füllen
+  const currentYear = getTodayISO().slice(0, 4);
+  const availableYears = Array.from(new Set([currentYear, ...allSaved.map((s) => s.date.slice(0, 4))]))
     .filter((y) => /^\d{4}$/.test(y))
     .sort((a, b) => b.localeCompare(a));
 
