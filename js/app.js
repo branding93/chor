@@ -39,6 +39,7 @@ const state = {
   drawerTabs: new Map(),
   editingSongId: null,
   dayNoteSongId: null,
+  dayNoteDate: null,
   lyricsSongId: null,
   lyricsMode: 'read',
   lyricsFontSize: Math.min(24, Math.max(13, Number(savedPrefs.lyricsFontSize) || 16)),
@@ -921,19 +922,41 @@ function renderHistoryStats(allSaved) {
 function renderHistoryCardMarkup(session) {
   const isOpen = state.openHistoryDates.has(session.date);
   const typeLabel = session.type === 'konzert' ? 'Konzert' : 'Probe';
+  const songNotesMap = session.songNotes && typeof session.songNotes === 'object' ? session.songNotes : {};
+  let songNoteCount = 0;
+
   const songsMarkup = session.songIds.map((id) => {
     const song = songById.get(id);
     if (!song) return '';
-    const songDayNote = session.songNotes && session.songNotes[id] ? session.songNotes[id].trim() : '';
+    const songDayNote = typeof songNotesMap[id] === 'string' ? songNotesMap[id].trim() : '';
+    const hasSongDayNote = songDayNote.length > 0;
+    if (hasSongDayNote) songNoteCount++;
     return `
       <li>
-        <strong>${escapeHtml(song.title)}</strong> – ${escapeHtml(song.artist)}
-        ${songDayNote ? `<div class="history-song-note">${escapeHtml(songDayNote)}</div>` : ''}
+        <div class="history-song-row">
+          <span class="history-song-label"><strong>${escapeHtml(song.title)}</strong> – ${escapeHtml(song.artist)}</span>
+          <button
+            type="button"
+            class="history-song-edit-btn ${hasSongDayNote ? 'has-note' : ''}"
+            data-action="edit-history-song-note"
+            data-date="${session.date}"
+            data-song-id="${song.id}"
+            aria-label="Tages-Anmerkung zu ${escapeHtml(song.title)} am ${formatDateNumeric(session.date)} ${hasSongDayNote ? 'bearbeiten' : 'hinzufügen'}"
+            title="${hasSongDayNote ? 'Tages-Anmerkung bearbeiten' : 'Tages-Anmerkung hinzufügen'}"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 20h9"></path>
+              <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+            </svg>
+          </button>
+        </div>
+        ${hasSongDayNote ? `<div class="history-song-note"><span class="history-song-note-label">Notiz</span><span class="history-song-note-text">${escapeHtml(songDayNote)}</span></div>` : ''}
       </li>
     `;
   }).join('');
 
   const dayNoteText = typeof session.dayNote === 'string' ? session.dayNote.trim() : '';
+  const totalNotesCount = songNoteCount + (dayNoteText ? 1 : 0);
   const dayNoteMarkup = dayNoteText
     ? `<div class="history-day-note"><span class="history-day-note-label">Tages-Anmerkung</span>${escapeHtml(dayNoteText)}</div>`
     : '';
@@ -952,6 +975,7 @@ function renderHistoryCardMarkup(session) {
           <div class="history-sub">
             <span class="badge ${session.type === 'konzert' ? 'inverted' : ''}">${typeLabel}</span>
             <span>${session.songIds.length} ${session.songIds.length === 1 ? 'Lied' : 'Lieder'}</span>
+            ${totalNotesCount > 0 ? `<span>· ${totalNotesCount} ${totalNotesCount === 1 ? 'Notiz' : 'Notizen'}</span>` : ''}
             ${session.label ? `<span>· ${escapeHtml(session.label)}</span>` : ''}
           </div>
         </div>
@@ -1280,16 +1304,20 @@ function adjustLyricsFontSize(delta) {
   renderLyricsSheet();
 }
 
-/* ---------- Day Song Note Sheet (Tagesliste) ---------- */
-function openDaySongNoteSheet(songId) {
+/* ---------- Day Song Note Sheet (Tagesliste & Historie) ---------- */
+function openDaySongNoteSheet(songId, targetDate = state.activeDate) {
   const song = songById.get(songId);
-  if (!song) return;
+  if (!song || !targetDate) return;
 
-  const session = getWorkingSession(state.activeDate);
+  const isHistoryDirect = targetDate !== state.activeDate || state.activeTab === 'history';
+  const session = isHistoryDirect
+    ? (getSavedHistorySession(targetDate) || getWorkingSession(targetDate))
+    : getWorkingSession(targetDate);
   const existing = session.songNotes && session.songNotes[songId] ? session.songNotes[songId] : '';
 
   state.dayNoteSongId = songId;
-  els.dayNoteDateLabel.textContent = `Tages-Anmerkung · ${formatDateNumeric(state.activeDate)}`;
+  state.dayNoteDate = targetDate;
+  els.dayNoteDateLabel.textContent = `Tages-Anmerkung · ${formatDateNumeric(targetDate)}`;
   els.dayNoteSongTitle.textContent = song.title;
   els.dayNoteSongArtist.textContent = song.artist;
   els.dayNoteTextarea.value = existing;
@@ -1303,41 +1331,80 @@ function openDaySongNoteSheet(songId) {
 
 function closeDaySongNoteSheet() {
   state.dayNoteSongId = null;
+  state.dayNoteDate = null;
   els.dayNoteBackdrop.classList.remove('is-open');
   els.dayNoteBackdrop.setAttribute('aria-hidden', 'true');
   document.body.style.overflow = '';
 }
 
+function applyDaySongNote(targetDate, songId, nextValue) {
+  let updatedHistory = false;
+  const saved = getSavedHistorySession(targetDate);
+
+  if (saved && saved.songIds.includes(songId)) {
+    const nextNotes = { ...(saved.songNotes || {}) };
+    if (nextValue) {
+      nextNotes[songId] = nextValue;
+    } else {
+      delete nextNotes[songId];
+    }
+    state.history[targetDate] = {
+      ...saved,
+      songNotes: sanitizeSongNotes(nextNotes, new Set(saved.songIds)),
+      savedAt: saved.savedAt || new Date().toISOString()
+    };
+    persistStorage(STORAGE_KEYS.history, state.history);
+    updatedHistory = true;
+  }
+
+  if (Object.prototype.hasOwnProperty.call(state.drafts, targetDate) || !updatedHistory) {
+    const current = getWorkingSession(targetDate);
+    if (!current.songNotes) current.songNotes = {};
+    if (nextValue) {
+      current.songNotes[songId] = nextValue;
+    } else {
+      delete current.songNotes[songId];
+    }
+    current.songNotes = sanitizeSongNotes(current.songNotes, new Set(current.songIds));
+    current.updatedAt = new Date().toISOString();
+
+    const refreshedSaved = getSavedHistorySession(targetDate);
+    if (refreshedSaved && sessionsEqual(refreshedSaved, current)) {
+      delete state.drafts[targetDate];
+    } else {
+      state.drafts[targetDate] = current;
+    }
+    persistStorage(STORAGE_KEYS.drafts, state.drafts);
+  }
+
+  return updatedHistory;
+}
+
 function saveDaySongNoteFromSheet() {
   if (!state.dayNoteSongId) return;
   const songId = state.dayNoteSongId;
+  const targetDate = state.dayNoteDate || state.activeDate;
   const nextValue = els.dayNoteTextarea.value.replace(/\r\n/g, '\n').trim();
 
-  updateWorkingDraft((session) => {
-    session.type = state.activeType;
-    if (!session.songNotes) session.songNotes = {};
-    if (nextValue) {
-      session.songNotes[songId] = nextValue;
-    } else {
-      delete session.songNotes[songId];
-    }
-  });
-
+  const updatedHistory = applyDaySongNote(targetDate, songId, nextValue);
   closeDaySongNoteSheet();
   renderAll();
-  showToast(nextValue ? 'Tages-Anmerkung übernommen.' : 'Tages-Anmerkung entfernt.');
+
+  if (nextValue) {
+    showToast(updatedHistory
+      ? 'Tages-Anmerkung direkt in Historie gespeichert.'
+      : 'Tages-Anmerkung gespeichert (noch „In Historie speichern“ drücken).');
+  } else {
+    showToast('Tages-Anmerkung entfernt.');
+  }
 }
 
 function clearDaySongNoteFromSheet() {
   if (!state.dayNoteSongId) return;
   const songId = state.dayNoteSongId;
+  const targetDate = state.dayNoteDate || state.activeDate;
 
-  updateWorkingDraft((session) => {
-    if (session.songNotes) {
-      delete session.songNotes[songId];
-    }
-  });
-
+  applyDaySongNote(targetDate, songId, '');
   closeDaySongNoteSheet();
   renderAll();
   showToast('Tages-Anmerkung entfernt.');
@@ -1620,10 +1687,12 @@ function bindEvents() {
   els.historyList.addEventListener('click', async (e) => {
     const btn = e.target.closest('button[data-action]');
     if (!btn) return;
-    const { action, date } = btn.dataset;
+    const { action, date, songId } = btn.dataset;
     if (!date) return;
 
-    if (action === 'toggle-history') {
+    if (action === 'edit-history-song-note' && songId) {
+      openDaySongNoteSheet(songId, date);
+    } else if (action === 'toggle-history') {
       if (state.openHistoryDates.has(date)) {
         state.openHistoryDates.delete(date);
       } else {

@@ -1393,12 +1393,57 @@ textarea:focus-visible {
   padding: 0 0 0 20px;
   font-size: 0.84rem;
   color: var(--text-secondary);
-  line-height: 1.65;
+  line-height: 1.55;
+}
+
+.history-songs li {
+  margin-bottom: 6px;
+}
+
+.history-songs li:last-child {
+  margin-bottom: 0;
+}
+
+.history-song-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.history-song-label {
+  min-width: 0;
+  flex: 1;
 }
 
 .history-songs strong {
   color: var(--text-primary);
   font-weight: 500;
+}
+
+.history-song-edit-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-xs);
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+  flex-shrink: 0;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.history-song-edit-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+}
+
+.history-song-edit-btn.has-note {
+  color: var(--text-primary);
+}
+
+.history-song-edit-btn svg {
+  width: 14px;
+  height: 14px;
 }
 
 .history-day-note {
@@ -1425,12 +1470,30 @@ textarea:focus-visible {
 }
 
 .history-song-note {
-  margin: 2px 0 5px;
-  padding-left: 8px;
-  border-left: 2px solid rgba(255, 255, 255, 0.22);
-  font-size: 0.77rem;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 4px 0 4px;
+  padding: 6px 9px;
+  border-left: 2px solid var(--border-strong);
+  border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
+  background: rgba(255, 255, 255, 0.045);
+  font-size: 0.78rem;
   line-height: 1.4;
-  color: var(--text-secondary);
+  color: var(--text-primary);
+}
+
+.history-song-note-label {
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.history-song-note-text {
+  min-width: 0;
   white-space: pre-wrap;
   word-break: break-word;
 }
