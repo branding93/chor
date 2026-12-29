@@ -27,6 +27,10 @@ const state = {
   sort: savedPrefs.sort || 'nr',
   showPreview: false,
   historyFilter: 'all',
+  historySort: 'desc',
+  historyYear: 'all',
+  historyMonth: 'all',
+  statsOpen: false,
   statsFilter: 'all',
   statsSort: 'desc',
   statsShowAll: false,
@@ -92,8 +96,18 @@ const els = {
   statDays: document.getElementById('stat-days'),
   statPlays: document.getElementById('stat-plays'),
   historyFilterChips: Array.from(document.querySelectorAll('[data-history-filter]')),
+  historySortSelect: document.getElementById('history-sort'),
+  historyYearFilter: document.getElementById('history-year-filter'),
+  historyMonthFilter: document.getElementById('history-month-filter'),
+  historyResetFiltersBtn: document.getElementById('history-reset-filters-btn'),
   historyList: document.getElementById('history-list'),
   historyEmpty: document.getElementById('history-empty'),
+  historyEmptyTitle: document.getElementById('history-empty-title'),
+  historyEmptyDesc: document.getElementById('history-empty-desc'),
+  historyEmptyResetBtn: document.getElementById('history-empty-reset-btn'),
+  statsSection: document.getElementById('stats-section'),
+  statsToggleBtn: document.getElementById('stats-toggle-btn'),
+  statsSectionBody: document.getElementById('stats-section-body'),
   statsMetaLabel: document.getElementById('stats-meta-label'),
   statsFilterChips: Array.from(document.querySelectorAll('[data-stats-filter]')),
   statsSortSelect: document.getElementById('stats-sort'),
@@ -780,15 +794,28 @@ function renderSetlist() {
   }
 }
 
+function formatMonthYearHeading(yearMonth) {
+  const [y, m] = yearMonth.split('-').map(Number);
+  if (!y || !m) return yearMonth;
+  return new Intl.DateTimeFormat('de-DE', {
+    month: 'long',
+    year: 'numeric'
+  }).format(new Date(y, m - 1, 1));
+}
+
 function renderHistoryStats(allSaved) {
   const today = getTodayISO();
+
+  els.statsSection.classList.toggle('is-open', state.statsOpen);
+  els.statsToggleBtn.setAttribute('aria-expanded', String(state.statsOpen));
+  els.statsSectionBody.hidden = !state.statsOpen;
 
   els.statsFilterChips.forEach((chip) => {
     chip.setAttribute('aria-pressed', String(chip.dataset.statsFilter === state.statsFilter));
   });
   els.statsSortSelect.value = state.statsSort;
 
-  // Nur vergangene Einträge (inkl. heute) für die Statistik auswerten
+  // Statistik wertet immer ALLE vergangenen Einträge (inkl. heute) über alle Jahre/Monate hinweg aus
   const pastSessions = allSaved.filter((s) => s.date <= today);
   const matchingSessions = pastSessions.filter((s) => {
     if (state.statsFilter === 'all') return true;
@@ -796,7 +823,7 @@ function renderHistoryStats(allSaved) {
   });
 
   const dayCount = matchingSessions.length;
-  els.statsMetaLabel.textContent = `${dayCount} ${dayCount === 1 ? 'Tag' : 'Tage'} ausgewertet`;
+  els.statsMetaLabel.textContent = `Gesamt · ${dayCount} ${dayCount === 1 ? 'Tag' : 'Tage'} ausgewertet`;
 
   if (dayCount === 0) {
     els.statsList.innerHTML = '';
@@ -891,6 +918,60 @@ function renderHistoryStats(allSaved) {
   }).join('');
 }
 
+function renderHistoryCardMarkup(session) {
+  const isOpen = state.openHistoryDates.has(session.date);
+  const typeLabel = session.type === 'konzert' ? 'Konzert' : 'Probe';
+  const songsMarkup = session.songIds.map((id) => {
+    const song = songById.get(id);
+    if (!song) return '';
+    const songDayNote = session.songNotes && session.songNotes[id] ? session.songNotes[id].trim() : '';
+    return `
+      <li>
+        <strong>${escapeHtml(song.title)}</strong> – ${escapeHtml(song.artist)}
+        ${songDayNote ? `<div class="history-song-note">${escapeHtml(songDayNote)}</div>` : ''}
+      </li>
+    `;
+  }).join('');
+
+  const dayNoteText = typeof session.dayNote === 'string' ? session.dayNote.trim() : '';
+  const dayNoteMarkup = dayNoteText
+    ? `<div class="history-day-note"><span class="history-day-note-label">Tages-Anmerkung</span>${escapeHtml(dayNoteText)}</div>`
+    : '';
+
+  return `
+    <article class="history-card ${isOpen ? 'is-open' : ''}">
+      <button
+        type="button"
+        class="history-card-head"
+        data-action="toggle-history"
+        data-date="${session.date}"
+        aria-expanded="${isOpen}"
+      >
+        <div>
+          <div class="history-date">${escapeHtml(formatDateLong(session.date))}</div>
+          <div class="history-sub">
+            <span class="badge ${session.type === 'konzert' ? 'inverted' : ''}">${typeLabel}</span>
+            <span>${session.songIds.length} ${session.songIds.length === 1 ? 'Lied' : 'Lieder'}</span>
+            ${session.label ? `<span>· ${escapeHtml(session.label)}</span>` : ''}
+          </div>
+        </div>
+        <svg class="history-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="6 9 12 15 18 9"></polyline>
+        </svg>
+      </button>
+      <div class="history-card-body">
+        ${dayNoteMarkup}
+        <ol class="history-songs">${songsMarkup}</ol>
+        <div class="history-actions">
+          <button type="button" class="btn btn-ghost" data-action="copy-history" data-date="${session.date}">Kopieren</button>
+          <button type="button" class="btn btn-ghost" data-action="load-history" data-date="${session.date}">Bearbeiten</button>
+          <button type="button" class="btn btn-ghost" data-action="delete-history" data-date="${session.date}">Löschen</button>
+        </div>
+      </div>
+    </article>
+  `;
+}
+
 function renderHistory() {
   const allSaved = Object.values(state.history)
     .filter((s) => s && Array.isArray(s.songIds) && s.songIds.length > 0)
@@ -900,75 +981,94 @@ function renderHistory() {
   els.statDays.textContent = String(allSaved.length);
   els.statPlays.textContent = String(totalPlays);
 
+  // Jahre-Dropdown dynamisch aus allen gespeicherten Tagen füllen
+  const availableYears = Array.from(new Set(allSaved.map((s) => s.date.slice(0, 4))))
+    .filter((y) => /^\d{4}$/.test(y))
+    .sort((a, b) => b.localeCompare(a));
+
+  if (state.historyYear !== 'all' && !availableYears.includes(state.historyYear)) {
+    state.historyYear = 'all';
+  }
+
+  els.historyYearFilter.innerHTML = [
+    '<option value="all">Alle Jahre</option>',
+    ...availableYears.map((y) => `<option value="${y}">${y}</option>`)
+  ].join('');
+  els.historyYearFilter.value = state.historyYear;
+  els.historyMonthFilter.value = state.historyMonth;
+  els.historySortSelect.value = state.historySort;
+
+  const hasActiveFilter = state.historyFilter !== 'all'
+    || state.historyYear !== 'all'
+    || state.historyMonth !== 'all';
+  els.historyResetFiltersBtn.hidden = !hasActiveFilter;
+
   els.historyFilterChips.forEach((chip) => {
     chip.setAttribute('aria-pressed', String(chip.dataset.historyFilter === state.historyFilter));
   });
 
   const filtered = allSaved.filter((s) => {
-    if (state.historyFilter === 'all') return true;
-    return (s.type || 'probe') === state.historyFilter;
+    if (state.historyFilter !== 'all' && (s.type || 'probe') !== state.historyFilter) return false;
+    if (state.historyYear !== 'all' && s.date.slice(0, 4) !== state.historyYear) return false;
+    if (state.historyMonth !== 'all' && s.date.slice(5, 7) !== state.historyMonth) return false;
+    return true;
+  });
+
+  filtered.sort((a, b) => {
+    if (state.historySort === 'asc') return a.date.localeCompare(b.date);
+    if (state.historySort === 'songs-desc') {
+      const diff = b.songIds.length - a.songIds.length;
+      return diff !== 0 ? diff : b.date.localeCompare(a.date);
+    }
+    return b.date.localeCompare(a.date);
   });
 
   if (filtered.length === 0) {
     els.historyList.innerHTML = '';
     els.historyEmpty.hidden = false;
+    if (allSaved.length === 0) {
+      els.historyEmptyTitle.textContent = 'Noch keine Historie';
+      els.historyEmptyDesc.textContent = 'Speichere eine fertige Setlist unter „Tagesliste“, um sie hier dauerhaft in der Historie festzuhalten.';
+      els.historyEmptyResetBtn.hidden = true;
+    } else {
+      els.historyEmptyTitle.textContent = 'Keine Treffer im Zeitraum';
+      els.historyEmptyDesc.textContent = 'Für den gewählten Filter (Jahr, Monat oder Anlass) wurden keine gespeicherten Tage gefunden.';
+      els.historyEmptyResetBtn.hidden = false;
+    }
   } else {
     els.historyEmpty.hidden = true;
-    els.historyList.innerHTML = filtered.map((session) => {
-      const isOpen = state.openHistoryDates.has(session.date);
-      const typeLabel = session.type === 'konzert' ? 'Konzert' : 'Probe';
-      const songsMarkup = session.songIds.map((id) => {
-        const song = songById.get(id);
-        if (!song) return '';
-        const songDayNote = session.songNotes && session.songNotes[id] ? session.songNotes[id].trim() : '';
-        return `
-          <li>
-            <strong>${escapeHtml(song.title)}</strong> – ${escapeHtml(song.artist)}
-            ${songDayNote ? `<div class="history-song-note">${escapeHtml(songDayNote)}</div>` : ''}
-          </li>
-        `;
-      }).join('');
 
-      const dayNoteText = typeof session.dayNote === 'string' ? session.dayNote.trim() : '';
-      const dayNoteMarkup = dayNoteText
-        ? `<div class="history-day-note"><span class="history-day-note-label">Tages-Anmerkung</span>${escapeHtml(dayNoteText)}</div>`
-        : '';
+    if (state.historySort === 'songs-desc') {
+      els.historyList.innerHTML = filtered.map(renderHistoryCardMarkup).join('');
+    } else {
+      // Chronologisch nach Monat gruppieren für bessere Übersicht
+      const monthCounts = new Map();
+      filtered.forEach((s) => {
+        const key = s.date.slice(0, 7);
+        monthCounts.set(key, (monthCounts.get(key) || 0) + 1);
+      });
 
-      return `
-        <article class="history-card ${isOpen ? 'is-open' : ''}">
-          <button
-            type="button"
-            class="history-card-head"
-            data-action="toggle-history"
-            data-date="${session.date}"
-            aria-expanded="${isOpen}"
-          >
-            <div>
-              <div class="history-date">${escapeHtml(formatDateLong(session.date))}</div>
-              <div class="history-sub">
-                <span class="badge ${session.type === 'konzert' ? 'inverted' : ''}">${typeLabel}</span>
-                <span>${session.songIds.length} ${session.songIds.length === 1 ? 'Lied' : 'Lieder'}</span>
-                ${session.label ? `<span>· ${escapeHtml(session.label)}</span>` : ''}
-              </div>
+      let lastMonthKey = null;
+      const chunks = [];
+      filtered.forEach((session) => {
+        const monthKey = session.date.slice(0, 7);
+        if (monthKey !== lastMonthKey) {
+          lastMonthKey = monthKey;
+          const cnt = monthCounts.get(monthKey) || 0;
+          chunks.push(`
+            <div class="history-month-heading">
+              <span>${escapeHtml(formatMonthYearHeading(monthKey))}</span>
+              <span class="history-month-count">${cnt} ${cnt === 1 ? 'Tag' : 'Tage'}</span>
             </div>
-            <svg class="history-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polyline points="6 9 12 15 18 9"></polyline>
-            </svg>
-          </button>
-          <div class="history-card-body">
-            ${dayNoteMarkup}
-            <ol class="history-songs">${songsMarkup}</ol>
-            <div class="history-actions">
-              <button type="button" class="btn btn-ghost" data-action="copy-history" data-date="${session.date}">Kopieren</button>
-              <button type="button" class="btn btn-ghost" data-action="load-history" data-date="${session.date}">Bearbeiten</button>
-              <button type="button" class="btn btn-ghost" data-action="delete-history" data-date="${session.date}">Löschen</button>
-            </div>
-          </div>
-        </article>
-      `;
-    }).join('');
+          `);
+        }
+        chunks.push(renderHistoryCardMarkup(session));
+      });
+      els.historyList.innerHTML = chunks.join('');
+    }
   }
 
+  // Statistik immer über die gesamte Historie auswerten (unabhängig vom Jahr/Monat-Filter)
   renderHistoryStats(allSaved);
 }
 
@@ -1468,6 +1568,36 @@ function bindEvents() {
       state.historyFilter = chip.dataset.historyFilter;
       renderHistory();
     });
+  });
+
+  els.historySortSelect.addEventListener('change', (e) => {
+    state.historySort = e.target.value;
+    renderHistory();
+  });
+
+  els.historyYearFilter.addEventListener('change', (e) => {
+    state.historyYear = e.target.value || 'all';
+    renderHistory();
+  });
+
+  els.historyMonthFilter.addEventListener('change', (e) => {
+    state.historyMonth = e.target.value || 'all';
+    renderHistory();
+  });
+
+  const resetHistoryFilters = () => {
+    state.historyFilter = 'all';
+    state.historyYear = 'all';
+    state.historyMonth = 'all';
+    renderHistory();
+  };
+
+  els.historyResetFiltersBtn.addEventListener('click', resetHistoryFilters);
+  els.historyEmptyResetBtn.addEventListener('click', resetHistoryFilters);
+
+  els.statsToggleBtn.addEventListener('click', () => {
+    state.statsOpen = !state.statsOpen;
+    renderHistory();
   });
 
   els.statsFilterChips.forEach((chip) => {

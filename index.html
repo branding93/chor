@@ -256,11 +256,43 @@
           </div>
         </div>
 
-        <div class="filter-row" style="margin-bottom: 12px;">
-          <div class="chip-group" role="group" aria-label="Historie filtern">
-            <button type="button" class="chip history-filter-chip" data-history-filter="all" aria-pressed="true">Alle</button>
-            <button type="button" class="chip history-filter-chip" data-history-filter="probe" aria-pressed="false">Proben</button>
-            <button type="button" class="chip history-filter-chip" data-history-filter="konzert" aria-pressed="false">Konzerte</button>
+        <div class="history-controls">
+          <div class="filter-row">
+            <div class="chip-group" role="group" aria-label="Historie nach Anlass filtern">
+              <button type="button" class="chip history-filter-chip" data-history-filter="all" aria-pressed="true">Alle</button>
+              <button type="button" class="chip history-filter-chip" data-history-filter="probe" aria-pressed="false">Proben</button>
+              <button type="button" class="chip history-filter-chip" data-history-filter="konzert" aria-pressed="false">Konzerte</button>
+            </div>
+
+            <select id="history-sort" class="sort-select" aria-label="Historie sortieren">
+              <option value="desc">Neueste zuerst</option>
+              <option value="asc">Älteste zuerst</option>
+              <option value="songs-desc">Meiste Lieder</option>
+            </select>
+          </div>
+
+          <div class="history-period-row">
+            <select id="history-year-filter" class="history-period-select" aria-label="Nach Jahr filtern">
+              <option value="all">Alle Jahre</option>
+            </select>
+
+            <select id="history-month-filter" class="history-period-select" aria-label="Nach Monat filtern">
+              <option value="all">Alle Monate</option>
+              <option value="01">Januar</option>
+              <option value="02">Februar</option>
+              <option value="03">März</option>
+              <option value="04">April</option>
+              <option value="05">Mai</option>
+              <option value="06">Juni</option>
+              <option value="07">Juli</option>
+              <option value="08">August</option>
+              <option value="09">September</option>
+              <option value="10">Oktober</option>
+              <option value="11">November</option>
+              <option value="12">Dezember</option>
+            </select>
+
+            <button type="button" id="history-reset-filters-btn" class="history-filter-reset" hidden aria-label="Historie-Filter zurücksetzen">Reset</button>
           </div>
         </div>
 
@@ -273,34 +305,48 @@
               <polyline points="12 6 12 12 16 14"></polyline>
             </svg>
           </div>
-          <h3 class="empty-title">Noch keine Historie</h3>
-          <p class="empty-desc">Speichere eine fertige Setlist unter „Tagesliste“, um sie hier dauerhaft in der Historie festzuhalten.</p>
+          <h3 id="history-empty-title" class="empty-title">Noch keine Historie</h3>
+          <p id="history-empty-desc" class="empty-desc">Speichere eine fertige Setlist unter „Tagesliste“, um sie hier dauerhaft in der Historie festzuhalten.</p>
+          <button type="button" id="history-empty-reset-btn" class="btn btn-secondary" hidden>Filter zurücksetzen</button>
         </div>
 
-        <section class="stats-section" aria-labelledby="stats-heading">
-          <div class="stats-section-head">
-            <h3 id="stats-heading" class="stats-section-title">Statistik</h3>
-            <span id="stats-meta-label" class="badge-mono">0 Tage ausgewertet</span>
-          </div>
+        <section id="stats-section" class="stats-section" aria-labelledby="stats-heading">
+          <button
+            type="button"
+            id="stats-toggle-btn"
+            class="stats-toggle-head"
+            aria-expanded="false"
+            aria-controls="stats-section-body"
+          >
+            <div class="stats-head-left">
+              <h3 id="stats-heading" class="stats-section-title">Statistik</h3>
+              <span id="stats-meta-label" class="stats-head-sub">Gesamt · 0 Tage ausgewertet</span>
+            </div>
+            <svg class="stats-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="6 9 12 15 18 9"></polyline>
+            </svg>
+          </button>
 
-          <div class="filter-row">
-            <div class="chip-group" role="group" aria-label="Statistik filtern">
-              <button type="button" class="chip stats-filter-chip" data-stats-filter="all" aria-pressed="true">Alle</button>
-              <button type="button" class="chip stats-filter-chip" data-stats-filter="probe" aria-pressed="false">Proben</button>
-              <button type="button" class="chip stats-filter-chip" data-stats-filter="konzert" aria-pressed="false">Konzerte</button>
+          <div id="stats-section-body" class="stats-section-body" hidden>
+            <div class="filter-row">
+              <div class="chip-group" role="group" aria-label="Statistik filtern">
+                <button type="button" class="chip stats-filter-chip" data-stats-filter="all" aria-pressed="true">Alle</button>
+                <button type="button" class="chip stats-filter-chip" data-stats-filter="probe" aria-pressed="false">Proben</button>
+                <button type="button" class="chip stats-filter-chip" data-stats-filter="konzert" aria-pressed="false">Konzerte</button>
+              </div>
+
+              <select id="stats-sort" class="sort-select" aria-label="Statistik sortieren">
+                <option value="desc">Häufigste</option>
+                <option value="asc">Selten / 0×</option>
+              </select>
             </div>
 
-            <select id="stats-sort" class="sort-select" aria-label="Statistik sortieren">
-              <option value="desc">Häufigste</option>
-              <option value="asc">Selten / 0×</option>
-            </select>
-          </div>
+            <ul id="stats-list" class="stats-list" aria-label="Auswertung gesungener Lieder"></ul>
+            <p id="stats-empty" class="stats-empty-note" hidden>Noch keine vergangenen Einträge in der Historie.</p>
 
-          <ul id="stats-list" class="stats-list" aria-label="Auswertung gesungener Lieder"></ul>
-          <p id="stats-empty" class="stats-empty-note" hidden>Noch keine vergangenen Einträge in der Historie.</p>
-
-          <div class="stats-toggle-wrap">
-            <button type="button" id="stats-toggle-all-btn" class="btn btn-ghost btn-full" hidden>Alle 27 Lieder anzeigen</button>
+            <div class="stats-toggle-wrap">
+              <button type="button" id="stats-toggle-all-btn" class="btn btn-ghost btn-full" hidden>Alle 27 Lieder anzeigen</button>
+            </div>
           </div>
         </section>
 
