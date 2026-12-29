@@ -178,6 +178,14 @@
             aria-label="Optionaler Hinweis für diesen Tag"
           />
 
+          <textarea
+            id="session-day-note-input"
+            class="session-day-note-input"
+            rows="2"
+            placeholder="Generelle Tages-Anmerkung (z. B. Feedback zur Probe, Ablauf, Technik…)"
+            aria-label="Generelle Anmerkung für diesen Tag"
+          ></textarea>
+
           <div class="save-action-row">
             <button type="button" id="save-history-btn" class="btn btn-primary btn-full" disabled>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -468,6 +476,42 @@
       <div id="lyrics-editor-actions" class="sheet-actions" hidden>
         <button type="button" id="lyrics-delete-btn" class="btn btn-secondary" hidden>Löschen</button>
         <button type="button" id="lyrics-save-btn" class="btn btn-primary">Liedtext speichern</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Day Song Note Bottom Sheet (Tagesliste) -->
+  <div id="day-note-sheet-backdrop" class="sheet-backdrop" role="dialog" aria-modal="true" aria-labelledby="day-note-song-title" aria-hidden="true">
+    <div class="sheet-dialog">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-head">
+        <div>
+          <div id="day-note-date-label" class="sheet-song-nr">Tages-Anmerkung</div>
+          <h2 id="day-note-song-title" class="sheet-title">Song Titel</h2>
+          <p id="day-note-song-artist" class="sheet-artist">Band</p>
+        </div>
+        <button type="button" id="day-note-close-btn" class="sheet-close" aria-label="Schließen">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div class="note-source-row">
+        <label class="note-field-label" for="day-note-textarea">Anmerkung für diesen Tag</label>
+        <span class="badge">Nur für diesen Tag</span>
+      </div>
+
+      <textarea
+        id="day-note-textarea"
+        class="note-textarea"
+        placeholder="z. B. 2× geprobt, Übergang zum Refrain noch unsicher, als Zugabe gesungen…"
+      ></textarea>
+
+      <div class="sheet-actions">
+        <button type="button" id="day-note-clear-btn" class="btn btn-secondary" hidden>Entfernen</button>
+        <button type="button" id="day-note-save-btn" class="btn btn-primary">Für den Tag speichern</button>
       </div>
     </div>
   </div>

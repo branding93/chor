@@ -34,6 +34,7 @@ const state = {
   expandedSongIds: new Set(),
   drawerTabs: new Map(),
   editingSongId: null,
+  dayNoteSongId: null,
   lyricsSongId: null,
   lyricsMode: 'read',
   lyricsFontSize: Math.min(24, Math.max(13, Number(savedPrefs.lyricsFontSize) || 16)),
@@ -75,6 +76,7 @@ const els = {
   setlistCountLabel: document.getElementById('setlist-count-label'),
   setlistDateHeading: document.getElementById('setlist-date-heading'),
   sessionTitleInput: document.getElementById('session-title-input'),
+  sessionDayNoteInput: document.getElementById('session-day-note-input'),
   saveHistoryBtn: document.getElementById('save-history-btn'),
   saveHistoryBtnLabel: document.getElementById('save-history-btn-label'),
   copySetlistBtn: document.getElementById('copy-setlist-btn'),
@@ -143,6 +145,15 @@ const els = {
   lyricsDeleteBtn: document.getElementById('lyrics-delete-btn'),
   lyricsSaveBtn: document.getElementById('lyrics-save-btn'),
 
+  dayNoteBackdrop: document.getElementById('day-note-sheet-backdrop'),
+  dayNoteDateLabel: document.getElementById('day-note-date-label'),
+  dayNoteSongTitle: document.getElementById('day-note-song-title'),
+  dayNoteSongArtist: document.getElementById('day-note-song-artist'),
+  dayNoteTextarea: document.getElementById('day-note-textarea'),
+  dayNoteClearBtn: document.getElementById('day-note-clear-btn'),
+  dayNoteSaveBtn: document.getElementById('day-note-save-btn'),
+  dayNoteCloseBtn: document.getElementById('day-note-close-btn'),
+
   toast: document.getElementById('toast')
 };
 
@@ -208,7 +219,26 @@ function isCustomLyrics(songId) {
 }
 
 /* ---------- Session & History Helpers ---------- */
+function sanitizeSongNotes(rawNotes, allowedIdsSet) {
+  const clean = {};
+  if (!rawNotes || typeof rawNotes !== 'object' || Array.isArray(rawNotes)) return clean;
+  Object.entries(rawNotes).forEach(([id, val]) => {
+    if (typeof val !== 'string') return;
+    if (allowedIdsSet && !allowedIdsSet.has(id)) return;
+    if (!songById.has(id)) return;
+    const trimmed = val.replace(/\r\n/g, '\n').trim();
+    if (trimmed) {
+      clean[id] = trimmed;
+    }
+  });
+  return clean;
+}
+
 function sanitizeSession(dateIso, raw, fallbackType) {
+  const songIds = raw && Array.isArray(raw.songIds)
+    ? raw.songIds.filter((id) => songById.has(id))
+    : [];
+  const songIdSet = new Set(songIds);
   return {
     date: dateIso,
     type: raw && raw.type === 'konzert'
@@ -217,9 +247,9 @@ function sanitizeSession(dateIso, raw, fallbackType) {
         ? 'probe'
         : fallbackType,
     label: raw && typeof raw.label === 'string' ? raw.label : '',
-    songIds: raw && Array.isArray(raw.songIds)
-      ? raw.songIds.filter((id) => songById.has(id))
-      : [],
+    dayNote: raw && typeof raw.dayNote === 'string' ? raw.dayNote : '',
+    songIds,
+    songNotes: sanitizeSongNotes(raw && raw.songNotes, songIdSet),
     savedAt: raw && raw.savedAt ? raw.savedAt : null,
     updatedAt: raw && raw.updatedAt ? raw.updatedAt : null
   };
@@ -248,9 +278,14 @@ function sessionsEqual(a, b) {
   if (!a || !b) return false;
   if (a.type !== b.type) return false;
   if ((a.label || '').trim() !== (b.label || '').trim()) return false;
+  if ((a.dayNote || '').trim() !== (b.dayNote || '').trim()) return false;
   if (a.songIds.length !== b.songIds.length) return false;
   for (let i = 0; i < a.songIds.length; i++) {
-    if (a.songIds[i] !== b.songIds[i]) return false;
+    const id = a.songIds[i];
+    if (id !== b.songIds[i]) return false;
+    const noteA = (a.songNotes && a.songNotes[id] ? a.songNotes[id] : '').trim();
+    const noteB = (b.songNotes && b.songNotes[id] ? b.songNotes[id] : '').trim();
+    if (noteA !== noteB) return false;
   }
   return true;
 }
@@ -265,12 +300,14 @@ function isSessionSavedAndSynced(dateIso) {
 function updateWorkingDraft(mutator) {
   const current = getWorkingSession(state.activeDate);
   mutator(current);
+  const idSet = new Set(current.songIds);
+  current.songNotes = sanitizeSongNotes(current.songNotes, idSet);
   current.updatedAt = new Date().toISOString();
 
   const saved = getSavedHistorySession(state.activeDate);
   if (saved && sessionsEqual(saved, current)) {
     delete state.drafts[state.activeDate];
-  } else if (!saved && current.songIds.length === 0 && !current.label.trim()) {
+  } else if (!saved && current.songIds.length === 0 && !current.label.trim() && !current.dayNote.trim()) {
     delete state.drafts[state.activeDate];
   } else {
     state.drafts[state.activeDate] = current;
@@ -282,11 +319,16 @@ function saveCurrentSetlistToHistory() {
   const working = getWorkingSession(state.activeDate);
   if (working.songIds.length === 0) return;
 
+  const songIds = working.songIds.slice();
+  const songNotes = sanitizeSongNotes(working.songNotes, new Set(songIds));
+
   state.history[state.activeDate] = {
     date: state.activeDate,
     type: working.type,
     label: working.label.trim(),
-    songIds: working.songIds.slice(),
+    dayNote: working.dayNote.replace(/\r\n/g, '\n').trim(),
+    songIds,
+    songNotes,
     savedAt: new Date().toISOString()
   };
 
@@ -316,12 +358,20 @@ function buildStructuredListText(session) {
     lines.push(session.label.trim());
   }
 
+  if (session.dayNote && session.dayNote.trim()) {
+    lines.push(`Tagesnotiz: ${session.dayNote.trim()}`);
+  }
+
   lines.push('─'.repeat(Math.min(headerLine.length, 38)));
 
   session.songIds.forEach((id, idx) => {
     const song = songById.get(id);
     if (!song) return;
     lines.push(`${idx + 1}. ${song.title} – ${song.artist}`);
+    const daySongNote = session.songNotes && session.songNotes[id] ? session.songNotes[id].trim() : '';
+    if (daySongNote) {
+      lines.push(`   ↳ ${daySongNote}`);
+    }
   });
 
   lines.push('');
@@ -598,6 +648,10 @@ function renderSetlist() {
     els.sessionTitleInput.value = session.label || '';
   }
 
+  if (document.activeElement !== els.sessionDayNoteInput) {
+    els.sessionDayNoteInput.value = session.dayNote || '';
+  }
+
   els.copySetlistBtn.disabled = count === 0;
   els.downloadTxtBtn.disabled = count === 0;
 
@@ -621,7 +675,7 @@ function renderSetlist() {
     els.setlistSaveStatus.textContent = 'Ungespeicherte Änderungen';
     els.saveHistoryBtn.disabled = false;
     els.saveHistoryBtn.className = 'btn btn-primary btn-full';
-    els.saveHistoryBtnLabel.textContent = 'Änderungen in Historie speichern';
+    els.saveHistoryBtnLabel.textContent = 'Änderungen speichern';
     els.copySetlistBtn.className = 'btn btn-secondary';
   } else {
     els.setlistSaveStatus.hidden = false;
@@ -643,57 +697,76 @@ function renderSetlist() {
   els.setlistEmpty.hidden = true;
   els.setlistFooter.hidden = false;
 
-  // Tagesliste bewusst ohne Kommentare/Anmerkungen für schnellen Überblick
+  // Tagesliste kompakt (allgemeine Repertoire-Notizen bleiben ausgeblendet; nur tagesbezogene Anmerkungen)
   els.setlistList.innerHTML = session.songIds.map((id, index) => {
     const song = songById.get(id);
     if (!song) return '';
     const isFirst = index === 0;
     const isLast = index === count - 1;
+    const daySongNote = session.songNotes && session.songNotes[id] ? session.songNotes[id].trim() : '';
+    const hasDayNote = daySongNote.length > 0;
     return `
       <li class="setlist-item">
-        <span class="setlist-pos">${padNr(index + 1)}</span>
-        <div class="setlist-info">
-          <div class="setlist-title">${escapeHtml(song.title)}</div>
-          <div class="setlist-artist">${escapeHtml(song.artist)}</div>
+        <div class="setlist-item-main">
+          <span class="setlist-pos">${padNr(index + 1)}</span>
+          <div class="setlist-info">
+            <div class="setlist-title">${escapeHtml(song.title)}</div>
+            <div class="setlist-artist">${escapeHtml(song.artist)}</div>
+          </div>
+          <div class="setlist-controls">
+            <button
+              type="button"
+              class="icon-btn ${hasDayNote ? 'has-note' : ''}"
+              data-action="edit-day-song-note"
+              data-song-id="${song.id}"
+              aria-label="Tages-Anmerkung zu ${escapeHtml(song.title)} ${hasDayNote ? 'bearbeiten' : 'hinzufügen'}"
+              title="${hasDayNote ? 'Tages-Anmerkung bearbeiten' : 'Tages-Anmerkung hinzufügen'}"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 20h9"></path>
+                <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+              </svg>
+              ${hasDayNote ? '<span class="icon-btn-dot" aria-hidden="true"></span>' : ''}
+            </button>
+            <button
+              type="button"
+              class="icon-btn"
+              data-action="move-up"
+              data-index="${index}"
+              ${isFirst ? 'disabled' : ''}
+              aria-label="${escapeHtml(song.title)} nach oben verschieben"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="18 15 12 9 6 15"></polyline>
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="icon-btn"
+              data-action="move-down"
+              data-index="${index}"
+              ${isLast ? 'disabled' : ''}
+              aria-label="${escapeHtml(song.title)} nach unten verschieben"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="icon-btn"
+              data-action="remove-from-setlist"
+              data-song-id="${song.id}"
+              aria-label="${escapeHtml(song.title)} aus Tagesliste entfernen"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+              </svg>
+            </button>
+          </div>
         </div>
-        <div class="setlist-controls">
-          <button
-            type="button"
-            class="icon-btn"
-            data-action="move-up"
-            data-index="${index}"
-            ${isFirst ? 'disabled' : ''}
-            aria-label="${escapeHtml(song.title)} nach oben verschieben"
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="18 15 12 9 6 15"></polyline>
-            </svg>
-          </button>
-          <button
-            type="button"
-            class="icon-btn"
-            data-action="move-down"
-            data-index="${index}"
-            ${isLast ? 'disabled' : ''}
-            aria-label="${escapeHtml(song.title)} nach unten verschieben"
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="6 9 12 15 18 9"></polyline>
-            </svg>
-          </button>
-          <button
-            type="button"
-            class="icon-btn"
-            data-action="remove-from-setlist"
-            data-song-id="${song.id}"
-            aria-label="${escapeHtml(song.title)} aus Tagesliste entfernen"
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-              <line x1="18" y1="6" x2="6" y2="18"></line>
-              <line x1="6" y1="6" x2="18" y2="18"></line>
-            </svg>
-          </button>
-        </div>
+        ${hasDayNote ? `<button type="button" class="setlist-day-note" data-action="edit-day-song-note" data-song-id="${song.id}"><span class="setlist-day-note-prefix">Notiz</span><span class="setlist-day-note-body">${escapeHtml(daySongNote)}</span></button>` : ''}
       </li>
     `;
   }).join('');
@@ -847,8 +920,19 @@ function renderHistory() {
       const songsMarkup = session.songIds.map((id) => {
         const song = songById.get(id);
         if (!song) return '';
-        return `<li><strong>${escapeHtml(song.title)}</strong> – ${escapeHtml(song.artist)}</li>`;
+        const songDayNote = session.songNotes && session.songNotes[id] ? session.songNotes[id].trim() : '';
+        return `
+          <li>
+            <strong>${escapeHtml(song.title)}</strong> – ${escapeHtml(song.artist)}
+            ${songDayNote ? `<div class="history-song-note">${escapeHtml(songDayNote)}</div>` : ''}
+          </li>
+        `;
       }).join('');
+
+      const dayNoteText = typeof session.dayNote === 'string' ? session.dayNote.trim() : '';
+      const dayNoteMarkup = dayNoteText
+        ? `<div class="history-day-note"><span class="history-day-note-label">Tages-Anmerkung</span>${escapeHtml(dayNoteText)}</div>`
+        : '';
 
       return `
         <article class="history-card ${isOpen ? 'is-open' : ''}">
@@ -872,6 +956,7 @@ function renderHistory() {
             </svg>
           </button>
           <div class="history-card-body">
+            ${dayNoteMarkup}
             <ol class="history-songs">${songsMarkup}</ol>
             <div class="history-actions">
               <button type="button" class="btn btn-ghost" data-action="copy-history" data-date="${session.date}">Kopieren</button>
@@ -1095,6 +1180,69 @@ function adjustLyricsFontSize(delta) {
   renderLyricsSheet();
 }
 
+/* ---------- Day Song Note Sheet (Tagesliste) ---------- */
+function openDaySongNoteSheet(songId) {
+  const song = songById.get(songId);
+  if (!song) return;
+
+  const session = getWorkingSession(state.activeDate);
+  const existing = session.songNotes && session.songNotes[songId] ? session.songNotes[songId] : '';
+
+  state.dayNoteSongId = songId;
+  els.dayNoteDateLabel.textContent = `Tages-Anmerkung · ${formatDateNumeric(state.activeDate)}`;
+  els.dayNoteSongTitle.textContent = song.title;
+  els.dayNoteSongArtist.textContent = song.artist;
+  els.dayNoteTextarea.value = existing;
+  els.dayNoteClearBtn.hidden = !existing.trim();
+
+  els.dayNoteBackdrop.classList.add('is-open');
+  els.dayNoteBackdrop.setAttribute('aria-hidden', 'false');
+  document.body.style.overflow = 'hidden';
+  setTimeout(() => els.dayNoteTextarea.focus(), 50);
+}
+
+function closeDaySongNoteSheet() {
+  state.dayNoteSongId = null;
+  els.dayNoteBackdrop.classList.remove('is-open');
+  els.dayNoteBackdrop.setAttribute('aria-hidden', 'true');
+  document.body.style.overflow = '';
+}
+
+function saveDaySongNoteFromSheet() {
+  if (!state.dayNoteSongId) return;
+  const songId = state.dayNoteSongId;
+  const nextValue = els.dayNoteTextarea.value.replace(/\r\n/g, '\n').trim();
+
+  updateWorkingDraft((session) => {
+    session.type = state.activeType;
+    if (!session.songNotes) session.songNotes = {};
+    if (nextValue) {
+      session.songNotes[songId] = nextValue;
+    } else {
+      delete session.songNotes[songId];
+    }
+  });
+
+  closeDaySongNoteSheet();
+  renderAll();
+  showToast(nextValue ? 'Tages-Anmerkung übernommen.' : 'Tages-Anmerkung entfernt.');
+}
+
+function clearDaySongNoteFromSheet() {
+  if (!state.dayNoteSongId) return;
+  const songId = state.dayNoteSongId;
+
+  updateWorkingDraft((session) => {
+    if (session.songNotes) {
+      delete session.songNotes[songId];
+    }
+  });
+
+  closeDaySongNoteSheet();
+  renderAll();
+  showToast('Tages-Anmerkung entfernt.');
+}
+
 /* ---------- Navigation & Session Actions ---------- */
 function switchTab(tabName) {
   if (!els.panels[tabName]) return;
@@ -1115,6 +1263,9 @@ function toggleSongSelection(songId) {
       added = true;
     } else {
       session.songIds.splice(idx, 1);
+      if (session.songNotes) {
+        delete session.songNotes[songId];
+      }
     }
   });
   renderAll();
@@ -1128,7 +1279,7 @@ function switchDate(newDate) {
   if (!newDate || !/^\d{4}-\d{2}-\d{2}$/.test(newDate)) return;
   state.activeDate = newDate;
   const working = getWorkingSession(newDate);
-  if (working.songIds.length > 0 || working.label) {
+  if (working.songIds.length > 0 || working.label || working.dayNote) {
     state.activeType = working.type;
   }
   renderAll();
@@ -1139,7 +1290,7 @@ function switchEventType(nextType) {
   state.activeType = nextType;
   persistPrefs();
   const working = getWorkingSession(state.activeDate);
-  if (working.songIds.length > 0 || working.label || getSavedHistorySession(state.activeDate)) {
+  if (working.songIds.length > 0 || working.label || working.dayNote || getSavedHistorySession(state.activeDate)) {
     updateWorkingDraft((session) => {
       session.type = nextType;
     });
@@ -1239,6 +1390,15 @@ function bindEvents() {
     renderSetlist();
   });
 
+  els.sessionDayNoteInput.addEventListener('input', (e) => {
+    const val = e.target.value;
+    updateWorkingDraft((session) => {
+      session.type = state.activeType;
+      session.dayNote = val;
+    });
+    renderSetlist();
+  });
+
   els.saveHistoryBtn.addEventListener('click', saveCurrentSetlistToHistory);
 
   els.copySetlistBtn.addEventListener('click', async () => {
@@ -1269,6 +1429,7 @@ function bindEvents() {
     if (!window.confirm('Alle ausgewählten Lieder aus der aktuellen Tagesliste entfernen? (Bereits gespeicherte Einträge in der Historie bleiben erhalten.)')) return;
     updateWorkingDraft((s) => {
       s.songIds = [];
+      s.songNotes = {};
     });
     renderAll();
     showToast('Tagesauswahl geleert.');
@@ -1278,6 +1439,11 @@ function bindEvents() {
     const btn = e.target.closest('button[data-action]');
     if (!btn) return;
     const action = btn.dataset.action;
+
+    if (action === 'edit-day-song-note') {
+      openDaySongNoteSheet(btn.dataset.songId);
+      return;
+    }
 
     if (action === 'remove-from-setlist') {
       toggleSongSelection(btn.dataset.songId);
@@ -1472,7 +1638,9 @@ function bindEvents() {
                   date: dateKey,
                   type: sess.type === 'konzert' ? 'konzert' : 'probe',
                   label: typeof sess.label === 'string' ? sess.label : '',
+                  dayNote: typeof sess.dayNote === 'string' ? sess.dayNote.replace(/\r\n/g, '\n').trim() : '',
                   songIds: validIds,
+                  songNotes: sanitizeSongNotes(sess.songNotes, new Set(validIds)),
                   savedAt: sess.savedAt || sess.updatedAt || new Date().toISOString()
                 };
                 importedCount++;
@@ -1512,9 +1680,18 @@ function bindEvents() {
     if (e.target === els.lyricsBackdrop) closeLyricsSheet();
   });
 
+  els.dayNoteCloseBtn.addEventListener('click', closeDaySongNoteSheet);
+  els.dayNoteSaveBtn.addEventListener('click', saveDaySongNoteFromSheet);
+  els.dayNoteClearBtn.addEventListener('click', clearDaySongNoteFromSheet);
+  els.dayNoteBackdrop.addEventListener('click', (e) => {
+    if (e.target === els.dayNoteBackdrop) closeDaySongNoteSheet();
+  });
+
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      if (els.lyricsBackdrop.classList.contains('is-open')) {
+      if (els.dayNoteBackdrop.classList.contains('is-open')) {
+        closeDaySongNoteSheet();
+      } else if (els.lyricsBackdrop.classList.contains('is-open')) {
         closeLyricsSheet();
       } else if (els.sheetBackdrop.classList.contains('is-open')) {
         closeNoteSheet();

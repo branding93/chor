@@ -934,6 +934,8 @@ textarea:focus-visible {
   font-family: var(--font-mono);
   font-size: 0.74rem;
   color: var(--text-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .panel-title {
@@ -964,6 +966,30 @@ textarea:focus-visible {
 }
 
 .session-label-input:focus {
+  outline: none;
+  border-color: var(--text-primary);
+}
+
+.session-day-note-input {
+  width: 100%;
+  margin-top: 8px;
+  min-height: 62px;
+  padding: 9px 11px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xs);
+  background: var(--bg-root);
+  color: var(--text-primary);
+  font-size: 0.84rem;
+  line-height: 1.45;
+  resize: vertical;
+  transition: border-color var(--transition-fast);
+}
+
+.session-day-note-input::placeholder {
+  color: var(--text-muted);
+}
+
+.session-day-note-input:focus {
   outline: none;
   border-color: var(--text-primary);
 }
@@ -1070,18 +1096,24 @@ textarea:focus-visible {
 
 .setlist-item {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 8px 10px 12px;
+  flex-direction: column;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
   background: linear-gradient(180deg, #151519 0%, #101013 100%);
+  overflow: hidden;
+}
+
+.setlist-item-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 6px 10px 11px;
 }
 
 .setlist-pos {
-  width: 26px;
+  width: 24px;
   font-family: var(--font-display);
-  font-size: 1.08rem;
+  font-size: 1.06rem;
   font-weight: 700;
   color: var(--text-primary);
   text-align: center;
@@ -1094,7 +1126,7 @@ textarea:focus-visible {
 }
 
 .setlist-title {
-  font-size: 0.94rem;
+  font-size: 0.93rem;
   font-weight: 600;
   color: var(--text-primary);
   line-height: 1.25;
@@ -1103,7 +1135,7 @@ textarea:focus-visible {
 
 .setlist-artist {
   margin-top: 2px;
-  font-size: 0.73rem;
+  font-size: 0.72rem;
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--text-secondary);
@@ -1112,21 +1144,71 @@ textarea:focus-visible {
   white-space: nowrap;
 }
 
+.setlist-day-note {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  width: 100%;
+  text-align: left;
+  padding: 7px 12px 9px 43px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 0.79rem;
+  line-height: 1.4;
+  color: var(--text-secondary);
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.setlist-day-note:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-primary);
+}
+
+.setlist-day-note-prefix {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.setlist-day-note-body {
+  min-width: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .setlist-controls {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 1px;
   flex-shrink: 0;
 }
 
 .icon-btn {
-  width: 31px;
+  position: relative;
+  width: 30px;
   height: 36px;
   border-radius: var(--radius-xs);
   display: grid;
   place-items: center;
   color: var(--text-secondary);
   transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.icon-btn.has-note {
+  color: var(--text-primary);
+}
+
+.icon-btn-dot {
+  position: absolute;
+  top: 6px;
+  right: 5px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--text-primary);
 }
 
 .icon-btn:hover:not(:disabled) {
@@ -1140,8 +1222,8 @@ textarea:focus-visible {
 }
 
 .icon-btn svg {
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
 }
 
 .setlist-footer {
@@ -1317,6 +1399,40 @@ textarea:focus-visible {
 .history-songs strong {
   color: var(--text-primary);
   font-weight: 500;
+}
+
+.history-day-note {
+  margin-top: 11px;
+  padding: 9px 11px;
+  border-left: 2px solid var(--border-strong);
+  border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
+  background: rgba(255, 255, 255, 0.035);
+  font-size: 0.81rem;
+  line-height: 1.45;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.history-day-note-label {
+  display: block;
+  margin-bottom: 3px;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.history-song-note {
+  margin: 2px 0 5px;
+  padding-left: 8px;
+  border-left: 2px solid rgba(255, 255, 255, 0.22);
+  font-size: 0.77rem;
+  line-height: 1.4;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .history-actions {
