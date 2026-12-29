@@ -13,6 +13,7 @@ import {
 
 let repertoire = [];
 let staticNotesById = new Map();
+let staticLyricsById = new Map();
 let songById = new Map();
 
 const savedPrefs = loadJSON(STORAGE_KEYS.prefs, {});
@@ -182,8 +183,19 @@ function isCustomNote(songId) {
   return Object.prototype.hasOwnProperty.call(state.customNotes, songId);
 }
 
+function getStaticLyrics(songId) {
+  return staticLyricsById.get(songId) || '';
+}
+
 function getLyrics(songId) {
-  return typeof state.lyrics[songId] === 'string' ? state.lyrics[songId] : '';
+  if (Object.prototype.hasOwnProperty.call(state.lyrics, songId)) {
+    return typeof state.lyrics[songId] === 'string' ? state.lyrics[songId] : '';
+  }
+  return getStaticLyrics(songId);
+}
+
+function isCustomLyrics(songId) {
+  return Object.prototype.hasOwnProperty.call(state.lyrics, songId);
 }
 
 /* ---------- Session & History Helpers ---------- */
@@ -435,6 +447,7 @@ function renderRepertoire() {
     const hasLyrics = lyrics.length > 0;
     const hasAnyDetail = hasNote || hasLyrics;
     const noteSource = isCustomNote(song.id) ? 'Lokal angepasst' : 'Aus notes.json';
+    const lyricsSource = isCustomLyrics(song.id) ? 'Lokal angepasst' : 'Aus lyrics.json';
     const activeDrawerTab = state.drawerTabs.get(song.id) || 'notes';
 
     let drawerBodyMarkup = '';
@@ -444,7 +457,7 @@ function renderRepertoire() {
           ? `
               <pre class="song-lyrics-preview">${escapeHtml(lyrics)}</pre>
               <div class="song-note-drawer-footer">
-                <span class="song-note-source">Lokal gespeichert</span>
+                <span class="song-note-source">${lyricsSource}</span>
                 <div class="song-drawer-actions">
                   <button type="button" class="song-note-edit-link is-primary" data-action="open-lyrics-read" data-song-id="${song.id}">Lesemodus</button>
                   <button type="button" class="song-note-edit-link" data-action="open-lyrics-edit" data-song-id="${song.id}">Bearbeiten</button>
@@ -857,8 +870,18 @@ function renderLyricsSheet() {
   els.lyricsEditorActions.hidden = !isEdit;
 
   if (isEdit) {
+    const custom = isCustomLyrics(song.id);
+    const hasStatic = getStaticLyrics(song.id).trim().length > 0;
     els.lyricsTextarea.value = text;
-    els.lyricsDeleteBtn.hidden = !text;
+    if (custom && hasStatic) {
+      els.lyricsDeleteBtn.textContent = 'Standard';
+      els.lyricsDeleteBtn.hidden = false;
+    } else if (!hasStatic && text) {
+      els.lyricsDeleteBtn.textContent = 'Löschen';
+      els.lyricsDeleteBtn.hidden = false;
+    } else {
+      els.lyricsDeleteBtn.hidden = true;
+    }
   } else {
     els.lyricsReaderText.textContent = text;
     els.lyricsReaderBody.scrollTop = 0;
@@ -894,11 +917,12 @@ function saveLyricsFromSheet() {
   if (!state.lyricsSongId) return;
   const songId = state.lyricsSongId;
   const nextText = els.lyricsTextarea.value.replace(/\r\n/g, '\n').trim();
+  const staticText = getStaticLyrics(songId).replace(/\r\n/g, '\n').trim();
 
-  if (nextText) {
-    state.lyrics[songId] = nextText;
-  } else {
+  if (nextText === staticText) {
     delete state.lyrics[songId];
+  } else {
+    state.lyrics[songId] = nextText;
   }
 
   persistStorage(STORAGE_KEYS.lyrics, state.lyrics);
@@ -921,6 +945,18 @@ function deleteLyricsFromSheet() {
   if (!state.lyricsSongId) return;
   const song = songById.get(state.lyricsSongId);
   if (!song) return;
+
+  const hasStatic = getStaticLyrics(song.id).trim().length > 0;
+  if (hasStatic) {
+    delete state.lyrics[song.id];
+    persistStorage(STORAGE_KEYS.lyrics, state.lyrics);
+    state.lyricsMode = 'read';
+    renderLyricsSheet();
+    renderAll();
+    showToast('Auf Standard aus data/lyrics.json zurückgesetzt.');
+    return;
+  }
+
   if (!window.confirm(`Gespeicherten Liedtext für „${song.title}“ wirklich löschen?`)) return;
 
   delete state.lyrics[song.id];
@@ -1370,13 +1406,34 @@ function parseNotesPayload(notesData) {
   return map;
 }
 
+function parseLyricsPayload(lyricsData) {
+  const map = new Map();
+  if (!lyricsData) return map;
+
+  if (Array.isArray(lyricsData.songs)) {
+    lyricsData.songs.forEach((entry) => {
+      if (entry && entry.id && typeof entry.lyrics === 'string') {
+        map.set(entry.id, entry.lyrics);
+      }
+    });
+  } else if (typeof lyricsData === 'object') {
+    Object.entries(lyricsData).forEach(([id, text]) => {
+      if (typeof text === 'string') {
+        map.set(id, text);
+      }
+    });
+  }
+  return map;
+}
+
 async function init() {
   bindEvents();
 
   try {
-    const [repRes, notesRes] = await Promise.all([
+    const [repRes, notesRes, lyricsRes] = await Promise.all([
       fetch('./data/repertoire.json', { cache: 'no-cache' }),
-      fetch('./data/notes.json', { cache: 'no-cache' })
+      fetch('./data/notes.json', { cache: 'no-cache' }),
+      fetch('./data/lyrics.json', { cache: 'no-cache' })
     ]);
 
     if (!repRes.ok) {
@@ -1385,10 +1442,12 @@ async function init() {
 
     const repData = await repRes.json();
     const notesData = notesRes.ok ? await notesRes.json() : null;
+    const lyricsData = lyricsRes.ok ? await lyricsRes.json() : null;
 
     repertoire = Array.isArray(repData) ? repData : [];
     songById = new Map(repertoire.map((s) => [s.id, s]));
     staticNotesById = parseNotesPayload(notesData);
+    staticLyricsById = parseLyricsPayload(lyricsData);
 
     const initialToday = getWorkingSession(state.activeDate);
     if (initialToday.songIds.length > 0 || initialToday.label) {
@@ -1402,7 +1461,7 @@ async function init() {
       <li class="empty-state">
         <h2 class="empty-title">Daten konnten nicht geladen werden</h2>
         <p class="empty-desc">
-          Bitte öffne die App über GitHub Pages oder einen lokalen Webserver, damit <code>data/repertoire.json</code> und <code>data/notes.json</code> geladen werden können.
+          Bitte öffne die App über GitHub Pages oder einen lokalen Webserver, damit <code>data/repertoire.json</code>, <code>data/notes.json</code> und <code>data/lyrics.json</code> geladen werden können.
         </p>
       </li>
     `;

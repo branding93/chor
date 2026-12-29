@@ -1,0 +1,196 @@
+{
+  "app": "Metal Chor Liedtexte",
+  "schemaVersion": 1,
+  "description": "Vorlage zur Pflege der Liedtexte für den Metal Chor. Ersetze die Platzhalter pro Lied durch deinen eigenen Text.",
+  "songs": [
+    {
+      "nr": 1,
+      "id": "symphony-of-destruction",
+      "title": "Symphony of Destruction",
+      "artist": "Megadeth",
+      "lyrics": "[Strophe 1]\nBeispieltext für „Symphony of Destruction“ – hier eigenen Text eintragen.\n\n[Refrain]\nHier den Refrain einfügen."
+    },
+    {
+      "nr": 2,
+      "id": "enter-sandman",
+      "title": "Enter Sandman",
+      "artist": "Metallica",
+      "lyrics": "[Strophe 1]\nBeispieltext für „Enter Sandman“ – hier eigenen Text eintragen.\n\n[Refrain]\nHier den Refrain einfügen."
+    },
+    {
+      "nr": 3,
+      "id": "eye-of-the-tiger",
+      "title": "Eye of the Tiger",
+      "artist": "Survivor",
+      "lyrics": "[Strophe 1]\nBeispieltext für „Eye of the Tiger“ – hier eigenen Text eintragen.\n\n[Refrain]\nHier den Refrain einfügen."
+    },
+    {
+      "nr": 4,
+      "id": "hearts-on-fire",
+      "title": "Hearts on Fire",
+      "artist": "HammerFall",
+      "lyrics": "[Strophe 1]\nBeispieltext für „Hearts on Fire“ – hier eigenen Text eintragen.\n\n[Refrain]\nHier den Refrain einfügen."
+    },
+    {
+      "nr": 5,
+      "id": "killing-in-the-name",
+      "title": "Killing in the Name",
+      "artist": "Rage Against the Machine",
+      "lyrics": "[Strophe 1]\nBeispieltext für „Killing in the Name“ – hier eigenen Text eintragen.\n\n[Refrain]\nHier den Refrain einfügen."
+    },
+    {
+      "nr": 6,
+      "id": "breaking-the-law",
+      "title": "Breaking the Law",
+      "artist": "Judas Priest",
+      "lyrics": "[Strophe 1]\nBeispieltext für „Breaking the Law“ – hier eigenen Text eintragen.\n\n[Refrain]\nHier den Refrain einfügen."
+    },
+    {
+      "nr": 7,
+      "id": "square-hammer",
+      "title": "Square Hammer",
+      "artist": "Ghost",
+      "lyrics": "[Strophe 1]\nBeispieltext für „Square Hammer“ – hier eigenen Text eintragen.\n\n[Refrain]\nHier den Refrain einfügen."
+    },
+    {
+      "nr": 8,
+      "id": "the-bards-song",
+      "title": "The Bard's Song",
+      "artist": "Blind Guardian",
+      "lyrics": "[Strophe 1]\nBeispieltext für „The Bard's Song“ – hier eigenen Text eintragen.\n\n[Refrain]\nHier den Refrain einfügen."
+    },
+    {
+      "nr": 9,
+      "id": "numb",
+      "title": "Numb",
+      "artist": "Linkin Park",
+      "lyrics": "[Strophe 1]\nBeispieltext für „Numb“ – hier eigenen Text eintragen.\n\n[Refrain]\nHier den Refrain einfügen."
+    },
+    {
+      "nr": 10,
+      "id": "rebellion",
+      "title": "Rebellion",
+      "artist": "Grave Digger",
+      "lyrics": "[Strophe 1]\nBeispieltext für „Rebellion“ – hier eigenen Text eintragen.\n\n[Refrain]\nHier den Refrain einfügen."
+    },
+    {
+      "nr": 11,
+      "id": "blitzkrieg-bop",
+      "title": "Blitzkrieg Bop",
+      "artist": "Ramones",
+      "lyrics": "[Strophe 1]\nBeispieltext für „Blitzkrieg Bop“ – hier eigenen Text eintragen.\n\n[Refrain]\nHier den Refrain einfügen."
+    },
+    {
+      "nr": 12,
+      "id": "chop-suey",
+      "title": "Chop Suey!",
+      "artist": "System of a Down",
+      "lyrics": "[Strophe 1]\nBeispieltext für „Chop Suey!“ – hier eigenen Text eintragen.\n\n[Refrain]\nHier den Refrain einfügen."
+    },
+    {
+      "nr": 13,
+      "id": "poison",
+      "title": "Poison",
+      "artist": "Alice Cooper",
+      "lyrics": "[Strophe 1]\nBeispieltext für „Poison“ – hier eigenen Text eintragen.\n\n[Refrain]\nHier den Refrain einfügen."
+    },
+    {
+      "nr": 14,
+      "id": "fear-of-the-dark",
+      "title": "Fear of the Dark",
+      "artist": "Iron Maiden",
+      "lyrics": "[Strophe 1]\nBeispieltext für „Fear of the Dark“ – hier eigenen Text eintragen.\n\n[Refrain]\nHier den Refrain einfügen."
+    },
+    {
+      "nr": 15,
+      "id": "valhalla-calling",
+      "title": "Valhalla Calling",
+      "artist": "Peyton Parrish",
+      "lyrics": "[Strophe 1]\nBeispieltext für „Valhalla Calling“ – hier eigenen Text eintragen.\n\n[Refrain]\nHier den Refrain einfügen."
+    },
+    {
+      "nr": 16,
+      "id": "the-emptiness-machine",
+      "title": "The Emptiness Machine",
+      "artist": "Linkin Park",
+      "lyrics": "[Strophe 1]\nBeispieltext für „The Emptiness Machine“ – hier eigenen Text eintragen.\n\n[Refrain]\nHier den Refrain einfügen."
+    },
+    {
+      "nr": 17,
+      "id": "highway-to-hell",
+      "title": "Highway to Hell",
+      "artist": "AC/DC",
+      "lyrics": "[Strophe 1]\nBeispieltext für „Highway to Hell“ – hier eigenen Text eintragen.\n\n[Refrain]\nHier den Refrain einfügen."
+    },
+    {
+      "nr": 18,
+      "id": "holy-diver",
+      "title": "Holy Diver",
+      "artist": "DIO",
+      "lyrics": "[Strophe 1]\nBeispieltext für „Holy Diver“ – hier eigenen Text eintragen.\n\n[Refrain]\nHier den Refrain einfügen."
+    },
+    {
+      "nr": 19,
+      "id": "battle-hymn",
+      "title": "Battle Hymn",
+      "artist": "Manowar",
+      "lyrics": "[Strophe 1]\nBeispieltext für „Battle Hymn“ – hier eigenen Text eintragen.\n\n[Refrain]\nHier den Refrain einfügen."
+    },
+    {
+      "nr": 20,
+      "id": "mother",
+      "title": "Mother",
+      "artist": "Danzig",
+      "lyrics": "[Strophe 1]\nBeispieltext für „Mother“ – hier eigenen Text eintragen.\n\n[Refrain]\nHier den Refrain einfügen."
+    },
+    {
+      "nr": 21,
+      "id": "crazy-train",
+      "title": "Crazy Train",
+      "artist": "Ozzy Osbourne",
+      "lyrics": "[Strophe 1]\nBeispieltext für „Crazy Train“ – hier eigenen Text eintragen.\n\n[Refrain]\nHier den Refrain einfügen."
+    },
+    {
+      "nr": 22,
+      "id": "sweet-child-o-mine",
+      "title": "Sweet Child O' Mine",
+      "artist": "Guns N' Roses",
+      "lyrics": "[Strophe 1]\nBeispieltext für „Sweet Child O' Mine“ – hier eigenen Text eintragen.\n\n[Refrain]\nHier den Refrain einfügen."
+    },
+    {
+      "nr": 23,
+      "id": "raise-your-horns",
+      "title": "Raise Your Horns",
+      "artist": "Amon Amarth",
+      "lyrics": "[Strophe 1]\nBeispieltext für „Raise Your Horns“ – hier eigenen Text eintragen.\n\n[Refrain]\nHier den Refrain einfügen."
+    },
+    {
+      "nr": 24,
+      "id": "we-drink-your-blood",
+      "title": "We Drink Your Blood",
+      "artist": "Powerwolf",
+      "lyrics": "[Strophe 1]\nBeispieltext für „We Drink Your Blood“ – hier eigenen Text eintragen.\n\n[Refrain]\nHier den Refrain einfügen."
+    },
+    {
+      "nr": 25,
+      "id": "schrei-nach-liebe",
+      "title": "Schrei nach Liebe",
+      "artist": "Die Ärzte",
+      "lyrics": "[Strophe 1]\nBeispieltext für „Schrei nach Liebe“ – hier eigenen Text eintragen.\n\n[Refrain]\nHier den Refrain einfügen."
+    },
+    {
+      "nr": 26,
+      "id": "toxicity",
+      "title": "Toxicity",
+      "artist": "System of a Down",
+      "lyrics": "[Strophe 1]\nBeispieltext für „Toxicity“ – hier eigenen Text eintragen.\n\n[Refrain]\nHier den Refrain einfügen."
+    },
+    {
+      "nr": 27,
+      "id": "over-the-hills",
+      "title": "Over the Hills and Far Away",
+      "artist": "Nightwish",
+      "lyrics": "[Strophe 1]\nBeispieltext für „Over the Hills and Far Away“ – hier eigenen Text eintragen.\n\n[Refrain]\nHier den Refrain einfügen."
+    }
+  ]
+}
