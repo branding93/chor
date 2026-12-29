@@ -1,0 +1,1132 @@
+import {
+  STORAGE_KEYS,
+  getTodayISO,
+  shiftISODate,
+  formatDateNumeric,
+  formatDateShort,
+  formatDateLong,
+  loadJSON,
+  saveJSON,
+  copyTextToClipboard,
+  downloadFile
+} from './storage.js';
+
+let repertoire = [];
+let staticNotesById = new Map();
+let songById = new Map();
+
+const savedPrefs = loadJSON(STORAGE_KEYS.prefs, {});
+
+const state = {
+  activeTab: 'repertoire',
+  activeDate: getTodayISO(),
+  activeType: savedPrefs.lastType === 'konzert' ? 'konzert' : 'probe',
+  search: '',
+  filter: 'all',
+  sort: savedPrefs.sort || 'nr',
+  showPreview: false,
+  historyFilter: 'all',
+  openHistoryDates: new Set(),
+  expandedSongIds: new Set(),
+  editingSongId: null,
+  history: loadJSON(STORAGE_KEYS.history, {}),
+  drafts: loadJSON(STORAGE_KEYS.drafts, {}),
+  customNotes: loadJSON(STORAGE_KEYS.notes, {})
+};
+
+const els = {
+  headerSetlistBtn: document.getElementById('header-setlist-btn'),
+  headerSelectedCount: document.getElementById('header-selected-count'),
+  datePrevBtn: document.getElementById('date-prev-btn'),
+  dateNextBtn: document.getElementById('date-next-btn'),
+  datePickerWrap: document.querySelector('.date-picker-wrap'),
+  dateInput: document.getElementById('session-date-input'),
+  dateLabel: document.getElementById('session-date-label'),
+  dateOffsetBanner: document.getElementById('date-offset-banner'),
+  dateOffsetKind: document.getElementById('date-offset-kind'),
+  dateOffsetDetail: document.getElementById('date-offset-detail'),
+  dateTodayBtn: document.getElementById('date-today-btn'),
+  typeProbeBtn: document.getElementById('type-probe-btn'),
+  typeKonzertBtn: document.getElementById('type-konzert-btn'),
+
+  searchInput: document.getElementById('repertoire-search'),
+  searchClearBtn: document.getElementById('search-clear-btn'),
+  filterChips: Array.from(document.querySelectorAll('[data-filter]')),
+  countAll: document.getElementById('count-all'),
+  countSelected: document.getElementById('count-selected'),
+  countNoted: document.getElementById('count-noted'),
+  sortSelect: document.getElementById('repertoire-sort'),
+  repertoireList: document.getElementById('repertoire-list'),
+  repertoireEmpty: document.getElementById('repertoire-empty'),
+  resetFiltersBtn: document.getElementById('reset-filters-btn'),
+
+  setlistTypeBadge: document.getElementById('setlist-type-badge'),
+  setlistSaveStatus: document.getElementById('setlist-save-status'),
+  setlistCountLabel: document.getElementById('setlist-count-label'),
+  setlistDateHeading: document.getElementById('setlist-date-heading'),
+  sessionTitleInput: document.getElementById('session-title-input'),
+  saveHistoryBtn: document.getElementById('save-history-btn'),
+  saveHistoryBtnLabel: document.getElementById('save-history-btn-label'),
+  copySetlistBtn: document.getElementById('copy-setlist-btn'),
+  downloadTxtBtn: document.getElementById('download-txt-btn'),
+  setlistList: document.getElementById('setlist-list'),
+  setlistEmpty: document.getElementById('setlist-empty'),
+  gotoRepertoireBtn: document.getElementById('goto-repertoire-btn'),
+  setlistFooter: document.getElementById('setlist-footer'),
+  togglePreviewBtn: document.getElementById('toggle-preview-btn'),
+  clearDayBtn: document.getElementById('clear-day-btn'),
+  exportPreview: document.getElementById('export-preview'),
+
+  statDays: document.getElementById('stat-days'),
+  statPlays: document.getElementById('stat-plays'),
+  historyFilterChips: Array.from(document.querySelectorAll('[data-history-filter]')),
+  historyList: document.getElementById('history-list'),
+  historyEmpty: document.getElementById('history-empty'),
+  exportNotesJsonBtn: document.getElementById('export-notes-json-btn'),
+  exportJsonBtn: document.getElementById('export-json-btn'),
+  importJsonBtn: document.getElementById('import-json-btn'),
+  importJsonInput: document.getElementById('import-json-input'),
+
+  navTabs: Array.from(document.querySelectorAll('[data-tab]')),
+  panels: {
+    repertoire: document.getElementById('panel-repertoire'),
+    setlist: document.getElementById('panel-setlist'),
+    history: document.getElementById('panel-history')
+  },
+  navSetlistBadge: document.getElementById('nav-setlist-badge'),
+  navHistoryBadge: document.getElementById('nav-history-badge'),
+
+  sheetBackdrop: document.getElementById('note-sheet-backdrop'),
+  sheetSongNr: document.getElementById('sheet-song-nr'),
+  sheetSongTitle: document.getElementById('sheet-song-title'),
+  sheetSongArtist: document.getElementById('sheet-song-artist'),
+  sheetNoteBadge: document.getElementById('sheet-note-badge'),
+  sheetNoteTextarea: document.getElementById('sheet-note-textarea'),
+  sheetStaticRef: document.getElementById('sheet-static-ref'),
+  sheetStaticRefText: document.getElementById('sheet-static-ref-text'),
+  sheetResetBtn: document.getElementById('sheet-reset-btn'),
+  sheetSaveBtn: document.getElementById('sheet-save-btn'),
+  sheetCloseBtn: document.getElementById('sheet-close-btn'),
+
+  toast: document.getElementById('toast')
+};
+
+/* ---------- Formatting & Safety Helpers ---------- */
+function padNr(n) {
+  return String(n).padStart(2, '0');
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+let toastTimer = null;
+function showToast(message) {
+  els.toast.textContent = message;
+  els.toast.classList.add('is-visible');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    els.toast.classList.remove('is-visible');
+  }, 2300);
+}
+
+function persistStorage(key, value) {
+  if (!saveJSON(key, value)) {
+    showToast('Lokaler Speicher ist nicht verfügbar.');
+  }
+}
+
+/* ---------- Notes Helpers ---------- */
+function getStaticNote(songId) {
+  return staticNotesById.get(songId) || '';
+}
+
+function getEffectiveNote(songId) {
+  if (Object.prototype.hasOwnProperty.call(state.customNotes, songId)) {
+    return state.customNotes[songId];
+  }
+  return getStaticNote(songId);
+}
+
+function isCustomNote(songId) {
+  return Object.prototype.hasOwnProperty.call(state.customNotes, songId);
+}
+
+/* ---------- Session & History Helpers ---------- */
+function sanitizeSession(dateIso, raw, fallbackType) {
+  return {
+    date: dateIso,
+    type: raw && raw.type === 'konzert'
+      ? 'konzert'
+      : raw && raw.type === 'probe'
+        ? 'probe'
+        : fallbackType,
+    label: raw && typeof raw.label === 'string' ? raw.label : '',
+    songIds: raw && Array.isArray(raw.songIds)
+      ? raw.songIds.filter((id) => songById.has(id))
+      : [],
+    savedAt: raw && raw.savedAt ? raw.savedAt : null,
+    updatedAt: raw && raw.updatedAt ? raw.updatedAt : null
+  };
+}
+
+function getSavedHistorySession(dateIso) {
+  const saved = state.history[dateIso];
+  if (!saved || !Array.isArray(saved.songIds) || saved.songIds.length === 0) {
+    return null;
+  }
+  return sanitizeSession(dateIso, saved, 'probe');
+}
+
+function getWorkingSession(dateIso) {
+  if (Object.prototype.hasOwnProperty.call(state.drafts, dateIso)) {
+    return sanitizeSession(dateIso, state.drafts[dateIso], state.activeType);
+  }
+  const saved = getSavedHistorySession(dateIso);
+  if (saved) {
+    return sanitizeSession(dateIso, saved, saved.type);
+  }
+  return sanitizeSession(dateIso, null, state.activeType);
+}
+
+function sessionsEqual(a, b) {
+  if (!a || !b) return false;
+  if (a.type !== b.type) return false;
+  if ((a.label || '').trim() !== (b.label || '').trim()) return false;
+  if (a.songIds.length !== b.songIds.length) return false;
+  for (let i = 0; i < a.songIds.length; i++) {
+    if (a.songIds[i] !== b.songIds[i]) return false;
+  }
+  return true;
+}
+
+function isSessionSavedAndSynced(dateIso) {
+  const saved = getSavedHistorySession(dateIso);
+  if (!saved) return false;
+  const working = getWorkingSession(dateIso);
+  return sessionsEqual(saved, working);
+}
+
+function updateWorkingDraft(mutator) {
+  const current = getWorkingSession(state.activeDate);
+  mutator(current);
+  current.updatedAt = new Date().toISOString();
+
+  const saved = getSavedHistorySession(state.activeDate);
+  if (saved && sessionsEqual(saved, current)) {
+    delete state.drafts[state.activeDate];
+  } else if (!saved && current.songIds.length === 0 && !current.label.trim()) {
+    delete state.drafts[state.activeDate];
+  } else {
+    state.drafts[state.activeDate] = current;
+  }
+  persistStorage(STORAGE_KEYS.drafts, state.drafts);
+}
+
+function saveCurrentSetlistToHistory() {
+  const working = getWorkingSession(state.activeDate);
+  if (working.songIds.length === 0) return;
+
+  state.history[state.activeDate] = {
+    date: state.activeDate,
+    type: working.type,
+    label: working.label.trim(),
+    songIds: working.songIds.slice(),
+    savedAt: new Date().toISOString()
+  };
+
+  delete state.drafts[state.activeDate];
+  persistStorage(STORAGE_KEYS.history, state.history);
+  persistStorage(STORAGE_KEYS.drafts, state.drafts);
+
+  renderAll();
+  showToast(`Setlist vom ${formatDateNumeric(state.activeDate)} in Historie gespeichert.`);
+}
+
+function persistPrefs() {
+  persistStorage(STORAGE_KEYS.prefs, {
+    lastType: state.activeType,
+    sort: state.sort
+  });
+}
+
+/* ---------- Export Formatting ---------- */
+function buildStructuredListText(session) {
+  const typeLabel = session.type === 'konzert' ? 'Konzert' : 'Probe';
+  const headerLine = `METAL CHOR — ${typeLabel.toUpperCase()} (${formatDateNumeric(session.date)})`;
+  const lines = [headerLine];
+
+  if (session.label && session.label.trim()) {
+    lines.push(session.label.trim());
+  }
+
+  lines.push('─'.repeat(Math.min(headerLine.length, 38)));
+
+  session.songIds.forEach((id, idx) => {
+    const song = songById.get(id);
+    if (!song) return;
+    lines.push(`${idx + 1}. ${song.title} – ${song.artist}`);
+  });
+
+  lines.push('');
+  lines.push(`Gesamt: ${session.songIds.length} ${session.songIds.length === 1 ? 'Lied' : 'Lieder'}`);
+  return lines.join('\n');
+}
+
+function buildNotesJsonPayload() {
+  return {
+    description: 'Statische Anmerkungen und Hinweise zu jedem Lied im Metal Chor Repertoire. Änderungen hier gelten automatisch als Standard für alle Nutzer.',
+    songs: repertoire.map((song) => ({
+      nr: song.nr,
+      id: song.id,
+      title: song.title,
+      note: getEffectiveNote(song.id).trim()
+    }))
+  };
+}
+
+/* ---------- Rendering ---------- */
+function renderHeaderAndNav() {
+  const session = getWorkingSession(state.activeDate);
+  const count = session.songIds.length;
+  const savedDaysCount = Object.values(state.history).filter((s) => s && Array.isArray(s.songIds) && s.songIds.length > 0).length;
+  const today = getTodayISO();
+
+  els.dateInput.value = state.activeDate;
+  els.dateLabel.textContent = formatDateShort(state.activeDate);
+
+  if (state.activeDate === today) {
+    els.dateOffsetBanner.hidden = true;
+  } else {
+    els.dateOffsetBanner.hidden = false;
+    els.dateOffsetKind.textContent = state.activeDate < today
+      ? 'Rückwirkendes Datum'
+      : 'Zukünftiges Datum';
+    els.dateOffsetDetail.textContent = `· ${formatDateNumeric(state.activeDate)}`;
+  }
+
+  els.typeProbeBtn.setAttribute('aria-pressed', String(state.activeType === 'probe'));
+  els.typeKonzertBtn.setAttribute('aria-pressed', String(state.activeType === 'konzert'));
+
+  els.headerSelectedCount.textContent = String(count);
+  els.headerSetlistBtn.classList.toggle('has-items', count > 0);
+
+  els.navSetlistBadge.textContent = String(count);
+  els.navSetlistBadge.hidden = count === 0;
+
+  els.navHistoryBadge.textContent = String(savedDaysCount);
+  els.navHistoryBadge.hidden = savedDaysCount === 0;
+
+  els.navTabs.forEach((btn) => {
+    const isCurrent = btn.dataset.tab === state.activeTab;
+    btn.setAttribute('aria-selected', String(isCurrent));
+  });
+
+  Object.entries(els.panels).forEach(([key, panel]) => {
+    panel.classList.toggle('active', key === state.activeTab);
+  });
+}
+
+function renderRepertoire() {
+  const session = getWorkingSession(state.activeDate);
+  const selectedSet = new Set(session.songIds);
+  const query = state.search.trim().toLowerCase();
+
+  els.searchClearBtn.hidden = !state.search;
+  els.sortSelect.value = state.sort;
+
+  const notedCount = repertoire.filter((s) => getEffectiveNote(s.id).trim().length > 0).length;
+  els.countAll.textContent = String(repertoire.length);
+  els.countSelected.textContent = String(selectedSet.size);
+  els.countNoted.textContent = String(notedCount);
+
+  els.filterChips.forEach((chip) => {
+    chip.setAttribute('aria-pressed', String(chip.dataset.filter === state.filter));
+  });
+
+  let songs = repertoire.filter((song) => {
+    const note = getEffectiveNote(song.id).trim();
+    if (state.filter === 'selected' && !selectedSet.has(song.id)) return false;
+    if (state.filter === 'noted' && !note) return false;
+    if (query) {
+      const haystack = `${song.nr} ${song.title} ${song.artist} ${note}`.toLowerCase();
+      return haystack.includes(query);
+    }
+    return true;
+  });
+
+  songs = songs.slice().sort((a, b) => {
+    if (state.sort === 'title') return a.title.localeCompare(b.title, 'de');
+    if (state.sort === 'artist') {
+      const cmp = a.artist.localeCompare(b.artist, 'de');
+      return cmp !== 0 ? cmp : a.title.localeCompare(b.title, 'de');
+    }
+    return a.nr - b.nr;
+  });
+
+  if (songs.length === 0) {
+    els.repertoireList.innerHTML = '';
+    els.repertoireEmpty.hidden = false;
+    return;
+  }
+
+  els.repertoireEmpty.hidden = true;
+  els.repertoireList.innerHTML = songs.map((song) => {
+    const isSelected = selectedSet.has(song.id);
+    const isExpanded = state.expandedSongIds.has(song.id);
+    const note = getEffectiveNote(song.id).trim();
+    const hasNote = note.length > 0;
+    const noteSource = isCustomNote(song.id) ? 'Lokal angepasst' : 'Aus notes.json';
+
+    return `
+      <li class="song-card ${isSelected ? 'is-selected' : ''} ${isExpanded ? 'is-expanded' : ''}" data-song-id="${song.id}">
+        <div class="song-card-main">
+          <button
+            type="button"
+            class="song-check-btn"
+            data-action="toggle-song"
+            data-song-id="${song.id}"
+            aria-pressed="${isSelected}"
+            aria-label="${escapeHtml(song.title)} ${isSelected ? 'abwählen' : 'für Tagesliste auswählen'}"
+          >
+            <span class="check-box" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="20 6 9 17 4 12"></polyline>
+              </svg>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            class="song-info-btn"
+            data-action="toggle-note-panel"
+            data-song-id="${song.id}"
+            aria-expanded="${isExpanded}"
+            aria-label="Anmerkung zu ${escapeHtml(song.title)} ${isExpanded ? 'ausblenden' : 'anzeigen'}"
+          >
+            <span class="song-meta">
+              <span class="song-title-line">
+                <span class="song-nr">${padNr(song.nr)}</span>
+                <span class="song-title">${escapeHtml(song.title)}</span>
+              </span>
+              <span class="song-artist">${escapeHtml(song.artist)}</span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            class="song-note-btn ${hasNote ? 'has-note' : ''}"
+            data-action="open-note"
+            data-song-id="${song.id}"
+            aria-label="Anmerkungen zu ${escapeHtml(song.title)} bearbeiten"
+            title="${hasNote ? 'Anmerkung bearbeiten' : 'Anmerkung hinzufügen'}"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+              <polyline points="14 2 14 8 20 8"></polyline>
+              <line x1="16" y1="13" x2="8" y2="13"></line>
+              <line x1="16" y1="17" x2="8" y2="17"></line>
+            </svg>
+            ${hasNote ? '<span class="note-dot" aria-hidden="true"></span>' : ''}
+          </button>
+        </div>
+
+        ${isExpanded ? `
+          <div class="song-note-drawer">
+            ${hasNote
+              ? `<p class="song-note-drawer-text">${escapeHtml(note)}</p>`
+              : '<p class="song-note-drawer-empty">Noch keine Anmerkung hinterlegt.</p>'}
+            <div class="song-note-drawer-footer">
+              <span class="song-note-source">${hasNote ? noteSource : 'Kein Hinweis'}</span>
+              <button type="button" class="song-note-edit-link" data-action="open-note" data-song-id="${song.id}">
+                ${hasNote ? 'Bearbeiten' : 'Anmerkung hinzufügen'}
+              </button>
+            </div>
+          </div>
+        ` : ''}
+      </li>
+    `;
+  }).join('');
+}
+
+function renderSetlist() {
+  const session = getWorkingSession(state.activeDate);
+  const saved = getSavedHistorySession(state.activeDate);
+  const isSynced = isSessionSavedAndSynced(state.activeDate);
+  const count = session.songIds.length;
+  const typeLabel = session.type === 'konzert' ? 'Konzert' : 'Probe';
+
+  els.setlistTypeBadge.textContent = typeLabel;
+  els.setlistTypeBadge.classList.toggle('inverted', session.type === 'konzert');
+  els.setlistCountLabel.textContent = `${count} ${count === 1 ? 'Lied' : 'Lieder'}`;
+  els.setlistDateHeading.textContent = formatDateLong(state.activeDate);
+
+  if (document.activeElement !== els.sessionTitleInput) {
+    els.sessionTitleInput.value = session.label || '';
+  }
+
+  els.copySetlistBtn.disabled = count === 0;
+  els.downloadTxtBtn.disabled = count === 0;
+
+  if (count === 0) {
+    els.setlistSaveStatus.hidden = true;
+    els.saveHistoryBtn.disabled = true;
+    els.saveHistoryBtn.className = 'btn btn-primary btn-full';
+    els.saveHistoryBtnLabel.textContent = 'In Historie speichern';
+    els.copySetlistBtn.className = 'btn btn-secondary';
+  } else if (isSynced) {
+    els.setlistSaveStatus.hidden = false;
+    els.setlistSaveStatus.className = 'save-status-pill is-saved';
+    els.setlistSaveStatus.textContent = 'In Historie gespeichert';
+    els.saveHistoryBtn.disabled = true;
+    els.saveHistoryBtn.className = 'btn btn-secondary btn-full';
+    els.saveHistoryBtnLabel.textContent = 'In Historie gespeichert ✓';
+    els.copySetlistBtn.className = 'btn btn-primary';
+  } else if (saved) {
+    els.setlistSaveStatus.hidden = false;
+    els.setlistSaveStatus.className = 'save-status-pill';
+    els.setlistSaveStatus.textContent = 'Ungespeicherte Änderungen';
+    els.saveHistoryBtn.disabled = false;
+    els.saveHistoryBtn.className = 'btn btn-primary btn-full';
+    els.saveHistoryBtnLabel.textContent = 'Änderungen in Historie speichern';
+    els.copySetlistBtn.className = 'btn btn-secondary';
+  } else {
+    els.setlistSaveStatus.hidden = false;
+    els.setlistSaveStatus.className = 'save-status-pill';
+    els.setlistSaveStatus.textContent = 'Noch nicht in Historie';
+    els.saveHistoryBtn.disabled = false;
+    els.saveHistoryBtn.className = 'btn btn-primary btn-full';
+    els.saveHistoryBtnLabel.textContent = 'In Historie speichern';
+    els.copySetlistBtn.className = 'btn btn-secondary';
+  }
+
+  if (count === 0) {
+    els.setlistList.innerHTML = '';
+    els.setlistEmpty.hidden = false;
+    els.setlistFooter.hidden = true;
+    return;
+  }
+
+  els.setlistEmpty.hidden = true;
+  els.setlistFooter.hidden = false;
+
+  // Tagesliste bewusst ohne Kommentare/Anmerkungen für schnellen Überblick
+  els.setlistList.innerHTML = session.songIds.map((id, index) => {
+    const song = songById.get(id);
+    if (!song) return '';
+    const isFirst = index === 0;
+    const isLast = index === count - 1;
+    return `
+      <li class="setlist-item">
+        <span class="setlist-pos">${padNr(index + 1)}</span>
+        <div class="setlist-info">
+          <div class="setlist-title">${escapeHtml(song.title)}</div>
+          <div class="setlist-artist">${escapeHtml(song.artist)}</div>
+        </div>
+        <div class="setlist-controls">
+          <button
+            type="button"
+            class="icon-btn"
+            data-action="move-up"
+            data-index="${index}"
+            ${isFirst ? 'disabled' : ''}
+            aria-label="${escapeHtml(song.title)} nach oben verschieben"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="18 15 12 9 6 15"></polyline>
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="icon-btn"
+            data-action="move-down"
+            data-index="${index}"
+            ${isLast ? 'disabled' : ''}
+            aria-label="${escapeHtml(song.title)} nach unten verschieben"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="6 9 12 15 18 9"></polyline>
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="icon-btn"
+            data-action="remove-from-setlist"
+            data-song-id="${song.id}"
+            aria-label="${escapeHtml(song.title)} aus Tagesliste entfernen"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+      </li>
+    `;
+  }).join('');
+
+  els.togglePreviewBtn.textContent = state.showPreview
+    ? 'Export-Vorschau ausblenden'
+    : 'Export-Vorschau anzeigen';
+  els.exportPreview.hidden = !state.showPreview;
+  if (state.showPreview) {
+    els.exportPreview.textContent = buildStructuredListText(session);
+  }
+}
+
+function renderHistory() {
+  const allSaved = Object.values(state.history)
+    .filter((s) => s && Array.isArray(s.songIds) && s.songIds.length > 0)
+    .sort((a, b) => b.date.localeCompare(a.date));
+
+  const totalPlays = allSaved.reduce((sum, s) => sum + s.songIds.length, 0);
+  els.statDays.textContent = String(allSaved.length);
+  els.statPlays.textContent = String(totalPlays);
+
+  els.historyFilterChips.forEach((chip) => {
+    chip.setAttribute('aria-pressed', String(chip.dataset.historyFilter === state.historyFilter));
+  });
+
+  const filtered = allSaved.filter((s) => {
+    if (state.historyFilter === 'all') return true;
+    return (s.type || 'probe') === state.historyFilter;
+  });
+
+  if (filtered.length === 0) {
+    els.historyList.innerHTML = '';
+    els.historyEmpty.hidden = false;
+    return;
+  }
+
+  els.historyEmpty.hidden = true;
+  els.historyList.innerHTML = filtered.map((session) => {
+    const isOpen = state.openHistoryDates.has(session.date);
+    const typeLabel = session.type === 'konzert' ? 'Konzert' : 'Probe';
+    const songsMarkup = session.songIds.map((id) => {
+      const song = songById.get(id);
+      if (!song) return '';
+      return `<li><strong>${escapeHtml(song.title)}</strong> – ${escapeHtml(song.artist)}</li>`;
+    }).join('');
+
+    return `
+      <article class="history-card ${isOpen ? 'is-open' : ''}">
+        <button
+          type="button"
+          class="history-card-head"
+          data-action="toggle-history"
+          data-date="${session.date}"
+          aria-expanded="${isOpen}"
+        >
+          <div>
+            <div class="history-date">${escapeHtml(formatDateLong(session.date))}</div>
+            <div class="history-sub">
+              <span class="badge ${session.type === 'konzert' ? 'inverted' : ''}">${typeLabel}</span>
+              <span>${session.songIds.length} ${session.songIds.length === 1 ? 'Lied' : 'Lieder'}</span>
+              ${session.label ? `<span>· ${escapeHtml(session.label)}</span>` : ''}
+            </div>
+          </div>
+          <svg class="history-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="6 9 12 15 18 9"></polyline>
+          </svg>
+        </button>
+        <div class="history-card-body">
+          <ol class="history-songs">${songsMarkup}</ol>
+          <div class="history-actions">
+            <button type="button" class="btn btn-ghost" data-action="copy-history" data-date="${session.date}">Kopieren</button>
+            <button type="button" class="btn btn-ghost" data-action="load-history" data-date="${session.date}">Bearbeiten</button>
+            <button type="button" class="btn btn-ghost" data-action="delete-history" data-date="${session.date}">Löschen</button>
+          </div>
+        </div>
+      </article>
+    `;
+  }).join('');
+}
+
+function renderAll() {
+  renderHeaderAndNav();
+  renderRepertoire();
+  renderSetlist();
+  renderHistory();
+}
+
+/* ---------- Note Sheet Modal (Repertoire) ---------- */
+function openNoteSheet(songId) {
+  const song = songById.get(songId);
+  if (!song) return;
+
+  state.editingSongId = songId;
+  const custom = isCustomNote(songId);
+  const staticNote = getStaticNote(songId);
+  const effectiveNote = getEffectiveNote(songId);
+
+  els.sheetSongNr.textContent = `#${padNr(song.nr)}`;
+  els.sheetSongTitle.textContent = song.title;
+  els.sheetSongArtist.textContent = song.artist;
+  els.sheetNoteTextarea.value = effectiveNote;
+
+  if (custom) {
+    els.sheetNoteBadge.textContent = 'Lokal angepasst';
+    els.sheetNoteBadge.classList.add('inverted');
+    els.sheetResetBtn.hidden = false;
+  } else {
+    els.sheetNoteBadge.textContent = staticNote ? 'Aus notes.json' : 'Noch leer';
+    els.sheetNoteBadge.classList.remove('inverted');
+    els.sheetResetBtn.hidden = true;
+  }
+
+  if (custom && staticNote) {
+    els.sheetStaticRefText.textContent = staticNote;
+    els.sheetStaticRef.hidden = false;
+  } else {
+    els.sheetStaticRef.hidden = true;
+  }
+
+  els.sheetBackdrop.classList.add('is-open');
+  els.sheetBackdrop.setAttribute('aria-hidden', 'false');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeNoteSheet() {
+  state.editingSongId = null;
+  els.sheetBackdrop.classList.remove('is-open');
+  els.sheetBackdrop.setAttribute('aria-hidden', 'true');
+  document.body.style.overflow = '';
+}
+
+function saveNoteFromSheet() {
+  if (!state.editingSongId) return;
+  const song = songById.get(state.editingSongId);
+  if (!song) return;
+
+  const nextValue = els.sheetNoteTextarea.value.trim();
+  const staticNote = getStaticNote(song.id).trim();
+
+  if (nextValue === staticNote) {
+    delete state.customNotes[song.id];
+  } else {
+    state.customNotes[song.id] = nextValue;
+  }
+
+  persistStorage(STORAGE_KEYS.notes, state.customNotes);
+  closeNoteSheet();
+  renderAll();
+  showToast('Anmerkung gespeichert.');
+}
+
+function resetNoteFromSheet() {
+  if (!state.editingSongId) return;
+  delete state.customNotes[state.editingSongId];
+  persistStorage(STORAGE_KEYS.notes, state.customNotes);
+  closeNoteSheet();
+  renderAll();
+  showToast('Auf Standard aus notes.json zurückgesetzt.');
+}
+
+/* ---------- Navigation & Session Actions ---------- */
+function switchTab(tabName) {
+  if (!els.panels[tabName]) return;
+  state.activeTab = tabName;
+  renderHeaderAndNav();
+  if (tabName === 'setlist') renderSetlist();
+  if (tabName === 'history') renderHistory();
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+function toggleSongSelection(songId) {
+  let added = false;
+  updateWorkingDraft((session) => {
+    session.type = state.activeType;
+    const idx = session.songIds.indexOf(songId);
+    if (idx === -1) {
+      session.songIds.push(songId);
+      added = true;
+    } else {
+      session.songIds.splice(idx, 1);
+    }
+  });
+  renderAll();
+  const song = songById.get(songId);
+  if (song) {
+    showToast(added ? `+ ${song.title}` : `− ${song.title}`);
+  }
+}
+
+function switchDate(newDate) {
+  if (!newDate || !/^\d{4}-\d{2}-\d{2}$/.test(newDate)) return;
+  state.activeDate = newDate;
+  const working = getWorkingSession(newDate);
+  if (working.songIds.length > 0 || working.label) {
+    state.activeType = working.type;
+  }
+  renderAll();
+}
+
+function switchEventType(nextType) {
+  if (nextType !== 'probe' && nextType !== 'konzert') return;
+  state.activeType = nextType;
+  persistPrefs();
+  const working = getWorkingSession(state.activeDate);
+  if (working.songIds.length > 0 || working.label || getSavedHistorySession(state.activeDate)) {
+    updateWorkingDraft((session) => {
+      session.type = nextType;
+    });
+  }
+  renderAll();
+}
+
+/* ---------- Event Listeners ---------- */
+function bindEvents() {
+  els.navTabs.forEach((btn) => {
+    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+  });
+
+  els.headerSetlistBtn.addEventListener('click', () => switchTab('setlist'));
+  els.gotoRepertoireBtn.addEventListener('click', () => switchTab('repertoire'));
+
+  els.datePrevBtn.addEventListener('click', () => switchDate(shiftISODate(state.activeDate, -1)));
+  els.dateNextBtn.addEventListener('click', () => switchDate(shiftISODate(state.activeDate, 1)));
+  els.dateTodayBtn.addEventListener('click', () => switchDate(getTodayISO()));
+  els.dateInput.addEventListener('change', (e) => switchDate(e.target.value));
+  els.datePickerWrap.addEventListener('click', () => {
+    if (typeof els.dateInput.showPicker === 'function') {
+      try {
+        els.dateInput.showPicker();
+      } catch {
+        // Native click handles mobile browsers without showPicker
+      }
+    }
+  });
+
+  els.typeProbeBtn.addEventListener('click', () => switchEventType('probe'));
+  els.typeKonzertBtn.addEventListener('click', () => switchEventType('konzert'));
+
+  els.searchInput.addEventListener('input', (e) => {
+    state.search = e.target.value;
+    renderRepertoire();
+  });
+
+  els.searchClearBtn.addEventListener('click', () => {
+    state.search = '';
+    els.searchInput.value = '';
+    els.searchInput.focus();
+    renderRepertoire();
+  });
+
+  els.filterChips.forEach((chip) => {
+    chip.addEventListener('click', () => {
+      state.filter = chip.dataset.filter;
+      renderRepertoire();
+    });
+  });
+
+  els.sortSelect.addEventListener('change', (e) => {
+    state.sort = e.target.value;
+    persistPrefs();
+    renderRepertoire();
+  });
+
+  els.resetFiltersBtn.addEventListener('click', () => {
+    state.search = '';
+    state.filter = 'all';
+    els.searchInput.value = '';
+    renderRepertoire();
+  });
+
+  els.repertoireList.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-action]');
+    if (!btn) return;
+    const { action, songId } = btn.dataset;
+    if (action === 'toggle-song') {
+      toggleSongSelection(songId);
+    } else if (action === 'toggle-note-panel') {
+      if (state.expandedSongIds.has(songId)) {
+        state.expandedSongIds.delete(songId);
+      } else {
+        state.expandedSongIds.add(songId);
+      }
+      renderRepertoire();
+    } else if (action === 'open-note') {
+      openNoteSheet(songId);
+    }
+  });
+
+  els.sessionTitleInput.addEventListener('input', (e) => {
+    const val = e.target.value;
+    updateWorkingDraft((session) => {
+      session.type = state.activeType;
+      session.label = val;
+    });
+    renderSetlist();
+  });
+
+  els.saveHistoryBtn.addEventListener('click', saveCurrentSetlistToHistory);
+
+  els.copySetlistBtn.addEventListener('click', async () => {
+    const session = getWorkingSession(state.activeDate);
+    if (session.songIds.length === 0) return;
+    const text = buildStructuredListText(session);
+    const ok = await copyTextToClipboard(text);
+    showToast(ok ? 'Tagesliste in Zwischenablage kopiert.' : 'Kopieren fehlgeschlagen.');
+  });
+
+  els.downloadTxtBtn.addEventListener('click', () => {
+    const session = getWorkingSession(state.activeDate);
+    if (session.songIds.length === 0) return;
+    const text = buildStructuredListText(session);
+    const filename = `metal-chor-${session.type}-${session.date}.txt`;
+    downloadFile(filename, text, 'text/plain;charset=utf-8');
+    showToast(`Exportiert: ${filename}`);
+  });
+
+  els.togglePreviewBtn.addEventListener('click', () => {
+    state.showPreview = !state.showPreview;
+    renderSetlist();
+  });
+
+  els.clearDayBtn.addEventListener('click', () => {
+    const session = getWorkingSession(state.activeDate);
+    if (session.songIds.length === 0) return;
+    if (!window.confirm('Alle ausgewählten Lieder aus der aktuellen Tagesliste entfernen? (Bereits gespeicherte Einträge in der Historie bleiben erhalten.)')) return;
+    updateWorkingDraft((s) => {
+      s.songIds = [];
+    });
+    renderAll();
+    showToast('Tagesauswahl geleert.');
+  });
+
+  els.setlistList.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-action]');
+    if (!btn) return;
+    const action = btn.dataset.action;
+
+    if (action === 'remove-from-setlist') {
+      toggleSongSelection(btn.dataset.songId);
+      return;
+    }
+
+    const idx = Number(btn.dataset.index);
+    if (Number.isNaN(idx)) return;
+
+    updateWorkingDraft((session) => {
+      if (action === 'move-up' && idx > 0) {
+        [session.songIds[idx - 1], session.songIds[idx]] = [session.songIds[idx], session.songIds[idx - 1]];
+      } else if (action === 'move-down' && idx < session.songIds.length - 1) {
+        [session.songIds[idx], session.songIds[idx + 1]] = [session.songIds[idx + 1], session.songIds[idx]];
+      }
+    });
+    renderAll();
+  });
+
+  els.historyFilterChips.forEach((chip) => {
+    chip.addEventListener('click', () => {
+      state.historyFilter = chip.dataset.historyFilter;
+      renderHistory();
+    });
+  });
+
+  els.historyList.addEventListener('click', async (e) => {
+    const btn = e.target.closest('button[data-action]');
+    if (!btn) return;
+    const { action, date } = btn.dataset;
+    if (!date) return;
+
+    if (action === 'toggle-history') {
+      if (state.openHistoryDates.has(date)) {
+        state.openHistoryDates.delete(date);
+      } else {
+        state.openHistoryDates.add(date);
+      }
+      renderHistory();
+    } else if (action === 'copy-history') {
+      const session = getSavedHistorySession(date);
+      if (!session) return;
+      const text = buildStructuredListText(session);
+      const ok = await copyTextToClipboard(text);
+      showToast(ok ? `Liste vom ${formatDateNumeric(date)} kopiert.` : 'Kopieren fehlgeschlagen.');
+    } else if (action === 'load-history') {
+      delete state.drafts[date];
+      persistStorage(STORAGE_KEYS.drafts, state.drafts);
+      switchDate(date);
+      switchTab('setlist');
+      showToast(`${formatDateNumeric(date)} zum Bearbeiten geladen.`);
+    } else if (action === 'delete-history') {
+      if (!window.confirm(`Eintrag vom ${formatDateNumeric(date)} aus der Historie löschen?`)) return;
+      delete state.history[date];
+      state.openHistoryDates.delete(date);
+      persistStorage(STORAGE_KEYS.history, state.history);
+      renderAll();
+      showToast('Eintrag aus Historie gelöscht.');
+    }
+  });
+
+  // Dedicated notes.json export (matches data/notes.json schema directly)
+  els.exportNotesJsonBtn.addEventListener('click', () => {
+    const payload = buildNotesJsonPayload();
+    downloadFile('notes.json', JSON.stringify(payload, null, 2), 'application/json;charset=utf-8');
+    showToast('notes.json exportiert (direkt für data/notes.json nutzbar).');
+  });
+
+  // Full backup JSON export
+  els.exportJsonBtn.addEventListener('click', () => {
+    const payload = {
+      app: 'Metal Chor Repertoire',
+      schemaVersion: 2,
+      exportedAt: new Date().toISOString(),
+      songs: buildNotesJsonPayload().songs,
+      customNotes: state.customNotes,
+      history: state.history
+    };
+    const filename = `metal-chor-backup-${getTodayISO()}.json`;
+    downloadFile(filename, JSON.stringify(payload, null, 2), 'application/json;charset=utf-8');
+    showToast(`Backup exportiert: ${filename}`);
+  });
+
+  els.importJsonBtn.addEventListener('click', () => {
+    els.importJsonInput.value = '';
+    els.importJsonInput.click();
+  });
+
+  els.importJsonInput.addEventListener('change', (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result || '{}'));
+        let importedCount = 0;
+
+        if (parsed.customNotes && typeof parsed.customNotes === 'object') {
+          Object.entries(parsed.customNotes).forEach(([id, note]) => {
+            if (songById.has(id) && typeof note === 'string') {
+              state.customNotes[id] = note;
+              importedCount++;
+            }
+          });
+          persistStorage(STORAGE_KEYS.notes, state.customNotes);
+        } else if (Array.isArray(parsed.songs) || Array.isArray(parsed.repertoireNotes)) {
+          const list = Array.isArray(parsed.songs) ? parsed.songs : parsed.repertoireNotes;
+          list.forEach((entry) => {
+            if (entry && songById.has(entry.id) && typeof entry.note === 'string') {
+              const staticNote = getStaticNote(entry.id).trim();
+              const incoming = entry.note.trim();
+              if (incoming === staticNote) {
+                delete state.customNotes[entry.id];
+              } else {
+                state.customNotes[entry.id] = incoming;
+              }
+              importedCount++;
+            }
+          });
+          persistStorage(STORAGE_KEYS.notes, state.customNotes);
+        }
+
+        const importedHistory = parsed.history || parsed.sessions;
+        if (importedHistory && typeof importedHistory === 'object') {
+          Object.entries(importedHistory).forEach(([dateKey, sess]) => {
+            if (/^\d{4}-\d{2}-\d{2}$/.test(dateKey) && sess && Array.isArray(sess.songIds)) {
+              const validIds = sess.songIds.filter((id) => songById.has(id));
+              if (validIds.length > 0) {
+                state.history[dateKey] = {
+                  date: dateKey,
+                  type: sess.type === 'konzert' ? 'konzert' : 'probe',
+                  label: typeof sess.label === 'string' ? sess.label : '',
+                  songIds: validIds,
+                  savedAt: sess.savedAt || sess.updatedAt || new Date().toISOString()
+                };
+                importedCount++;
+              }
+            }
+          });
+          persistStorage(STORAGE_KEYS.history, state.history);
+        }
+
+        renderAll();
+        showToast(importedCount > 0 ? 'JSON-Daten erfolgreich eingelesen.' : 'Keine neuen Daten gefunden.');
+      } catch {
+        showToast('Ungültige JSON-Datei.');
+      }
+    };
+    reader.readAsText(file, 'utf-8');
+  });
+
+  els.sheetCloseBtn.addEventListener('click', closeNoteSheet);
+  els.sheetSaveBtn.addEventListener('click', saveNoteFromSheet);
+  els.sheetResetBtn.addEventListener('click', resetNoteFromSheet);
+  els.sheetBackdrop.addEventListener('click', (e) => {
+    if (e.target === els.sheetBackdrop) closeNoteSheet();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && els.sheetBackdrop.classList.contains('is-open')) {
+      closeNoteSheet();
+    }
+  });
+}
+
+/* ---------- Bootstrap Data Loading ---------- */
+function parseNotesPayload(notesData) {
+  const map = new Map();
+  if (!notesData) return map;
+
+  if (Array.isArray(notesData.songs)) {
+    notesData.songs.forEach((entry) => {
+      if (entry && entry.id && typeof entry.note === 'string') {
+        map.set(entry.id, entry.note);
+      }
+    });
+  } else if (typeof notesData === 'object') {
+    Object.entries(notesData).forEach(([id, note]) => {
+      if (typeof note === 'string') {
+        map.set(id, note);
+      }
+    });
+  }
+  return map;
+}
+
+async function init() {
+  bindEvents();
+
+  try {
+    const [repRes, notesRes] = await Promise.all([
+      fetch('./data/repertoire.json', { cache: 'no-cache' }),
+      fetch('./data/notes.json', { cache: 'no-cache' })
+    ]);
+
+    if (!repRes.ok) {
+      throw new Error(`Repertoire konnte nicht geladen werden (HTTP ${repRes.status})`);
+    }
+
+    const repData = await repRes.json();
+    const notesData = notesRes.ok ? await notesRes.json() : null;
+
+    repertoire = Array.isArray(repData) ? repData : [];
+    songById = new Map(repertoire.map((s) => [s.id, s]));
+    staticNotesById = parseNotesPayload(notesData);
+
+    const initialToday = getWorkingSession(state.activeDate);
+    if (initialToday.songIds.length > 0 || initialToday.label) {
+      state.activeType = initialToday.type;
+    }
+
+    renderAll();
+  } catch (err) {
+    console.error('Initialisierung fehlgeschlagen:', err);
+    els.repertoireList.innerHTML = `
+      <li class="empty-state">
+        <h2 class="empty-title">Daten konnten nicht geladen werden</h2>
+        <p class="empty-desc">
+          Bitte öffne die App über GitHub Pages oder einen lokalen Webserver, damit <code>data/repertoire.json</code> und <code>data/notes.json</code> geladen werden können.
+        </p>
+      </li>
+    `;
+  }
+}
+
+init();

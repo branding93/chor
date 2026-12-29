@@ -1,0 +1,32 @@
+{
+  "description": "Statische Anmerkungen und Hinweise zu jedem Lied im Metal Chor Repertoire. Änderungen hier gelten automatisch als Standard für alle Nutzer.",
+  "songs": [
+    { "nr": 1,  "id": "symphony-of-destruction", "title": "Symphony of Destruction",     "note": "Präzise, abgehackte Einsätze in der Strophe beachten." },
+    { "nr": 2,  "id": "enter-sandman",           "title": "Enter Sandman",               "note": "Ruhiger Aufbau im Intro, gemeinsamer kräftiger Einsatz nach dem Haupt-Riff." },
+    { "nr": 3,  "id": "eye-of-the-tiger",        "title": "Eye of the Tiger",            "note": "" },
+    { "nr": 4,  "id": "hearts-on-fire",          "title": "Hearts on Fire",              "note": "" },
+    { "nr": 5,  "id": "killing-in-the-name",     "title": "Killing in the Name",         "note": "Steigerung im Outro sauber halten – nicht zu früh laut werden." },
+    { "nr": 6,  "id": "breaking-the-law",        "title": "Breaking the Law",            "note": "" },
+    { "nr": 7,  "id": "square-hammer",           "title": "Square Hammer",               "note": "" },
+    { "nr": 8,  "id": "the-bards-song",          "title": "The Bard's Song",             "note": "Ruhige Ballade – Dynamik und leise Passagen sauber tragen." },
+    { "nr": 9,  "id": "numb",                    "title": "Numb",                        "note": "" },
+    { "nr": 10, "id": "rebellion",               "title": "Rebellion",                   "note": "" },
+    { "nr": 11, "id": "blitzkrieg-bop",          "title": "Blitzkrieg Bop",              "note": "Hey! Ho! Let's Go! – direkt und straff im Tempo bleiben." },
+    { "nr": 12, "id": "chop-suey",               "title": "Chop Suey!",                  "note": "Schnelle Rhythmus- und Dynamikwechsel zwischen Strophe und Refrain." },
+    { "nr": 13, "id": "poison",                  "title": "Poison",                      "note": "" },
+    { "nr": 14, "id": "fear-of-the-dark",        "title": "Fear of the Dark",            "note": "Mitsing-Intro gemeinsam atmen, Tempowechsel nach dem ruhigen Teil beachten." },
+    { "nr": 15, "id": "valhalla-calling",        "title": "Valhalla Calling",            "note": "" },
+    { "nr": 16, "id": "the-emptiness-machine",   "title": "The Emptiness Machine",       "note": "" },
+    { "nr": 17, "id": "highway-to-hell",         "title": "Highway to Hell",             "note": "" },
+    { "nr": 18, "id": "holy-diver",              "title": "Holy Diver",                  "note": "" },
+    { "nr": 19, "id": "battle-hymn",             "title": "Battle Hymn",                 "note": "" },
+    { "nr": 20, "id": "mother",                  "title": "Mother",                      "note": "" },
+    { "nr": 21, "id": "crazy-train",             "title": "Crazy Train",                 "note": "" },
+    { "nr": 22, "id": "sweet-child-o-mine",      "title": "Sweet Child O' Mine",         "note": "" },
+    { "nr": 23, "id": "raise-your-horns",        "title": "Raise Your Horns",            "note": "" },
+    { "nr": 24, "id": "we-drink-your-blood",     "title": "We Drink Your Blood",         "note": "Kraftvoller, getragener Chorgesang im Refrain." },
+    { "nr": 25, "id": "schrei-nach-liebe",       "title": "Schrei nach Liebe",           "note": "" },
+    { "nr": 26, "id": "toxicity",                "title": "Toxicity",                    "note": "" },
+    { "nr": 27, "id": "over-the-hills",          "title": "Over the Hills and Far Away", "note": "" }
+  ]
+}
