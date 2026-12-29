@@ -27,6 +27,9 @@ const state = {
   sort: savedPrefs.sort || 'nr',
   showPreview: false,
   historyFilter: 'all',
+  statsFilter: 'all',
+  statsSort: 'desc',
+  statsShowAll: false,
   openHistoryDates: new Set(),
   expandedSongIds: new Set(),
   drawerTabs: new Map(),
@@ -89,6 +92,12 @@ const els = {
   historyFilterChips: Array.from(document.querySelectorAll('[data-history-filter]')),
   historyList: document.getElementById('history-list'),
   historyEmpty: document.getElementById('history-empty'),
+  statsMetaLabel: document.getElementById('stats-meta-label'),
+  statsFilterChips: Array.from(document.querySelectorAll('[data-stats-filter]')),
+  statsSortSelect: document.getElementById('stats-sort'),
+  statsList: document.getElementById('stats-list'),
+  statsEmpty: document.getElementById('stats-empty'),
+  statsToggleAllBtn: document.getElementById('stats-toggle-all-btn'),
   exportNotesJsonBtn: document.getElementById('export-notes-json-btn'),
   exportLyricsJsonBtn: document.getElementById('export-lyrics-json-btn'),
   exportJsonBtn: document.getElementById('export-json-btn'),
@@ -698,6 +707,117 @@ function renderSetlist() {
   }
 }
 
+function renderHistoryStats(allSaved) {
+  const today = getTodayISO();
+
+  els.statsFilterChips.forEach((chip) => {
+    chip.setAttribute('aria-pressed', String(chip.dataset.statsFilter === state.statsFilter));
+  });
+  els.statsSortSelect.value = state.statsSort;
+
+  // Nur vergangene Einträge (inkl. heute) für die Statistik auswerten
+  const pastSessions = allSaved.filter((s) => s.date <= today);
+  const matchingSessions = pastSessions.filter((s) => {
+    if (state.statsFilter === 'all') return true;
+    return (s.type || 'probe') === state.statsFilter;
+  });
+
+  const dayCount = matchingSessions.length;
+  els.statsMetaLabel.textContent = `${dayCount} ${dayCount === 1 ? 'Tag' : 'Tage'} ausgewertet`;
+
+  if (dayCount === 0) {
+    els.statsList.innerHTML = '';
+    els.statsToggleAllBtn.hidden = true;
+    els.statsEmpty.hidden = false;
+    if (state.statsFilter === 'probe') {
+      els.statsEmpty.textContent = 'Noch keine vergangenen Proben in der Historie gespeichert.';
+    } else if (state.statsFilter === 'konzert') {
+      els.statsEmpty.textContent = 'Noch keine vergangenen Konzerte in der Historie gespeichert.';
+    } else {
+      els.statsEmpty.textContent = 'Noch keine vergangenen Einträge in der Historie gespeichert.';
+    }
+    return;
+  }
+
+  els.statsEmpty.hidden = true;
+
+  const counts = new Map();
+  const lastSung = new Map();
+
+  matchingSessions.forEach((session) => {
+    session.songIds.forEach((id) => {
+      counts.set(id, (counts.get(id) || 0) + 1);
+      const prev = lastSung.get(id);
+      if (!prev || session.date > prev) {
+        lastSung.set(id, session.date);
+      }
+    });
+  });
+
+  const rows = repertoire.map((song) => ({
+    song,
+    count: counts.get(song.id) || 0,
+    lastDate: lastSung.get(song.id) || null
+  }));
+
+  rows.sort((a, b) => {
+    if (state.statsSort === 'asc') {
+      if (a.count !== b.count) return a.count - b.count;
+      if (a.lastDate !== b.lastDate) {
+        if (!a.lastDate) return -1;
+        if (!b.lastDate) return 1;
+        return a.lastDate.localeCompare(b.lastDate);
+      }
+      return a.song.nr - b.song.nr;
+    }
+    if (b.count !== a.count) return b.count - a.count;
+    if (b.lastDate !== a.lastDate) {
+      return (b.lastDate || '').localeCompare(a.lastDate || '');
+    }
+    return a.song.nr - b.song.nr;
+  });
+
+  const maxCount = Math.max(1, ...rows.map((r) => r.count));
+  const sungRows = rows.filter((r) => r.count > 0);
+  const hasUnsung = sungRows.length < rows.length;
+
+  let visibleRows = rows;
+  if (state.statsSort === 'desc' && !state.statsShowAll) {
+    visibleRows = sungRows;
+  }
+
+  if (state.statsSort === 'desc' && hasUnsung) {
+    els.statsToggleAllBtn.hidden = false;
+    els.statsToggleAllBtn.textContent = state.statsShowAll
+      ? `Nur gesungene Lieder anzeigen (${sungRows.length})`
+      : `Alle ${rows.length} Lieder anzeigen (inkl. 0×)`;
+  } else {
+    els.statsToggleAllBtn.hidden = true;
+  }
+
+  els.statsList.innerHTML = visibleRows.map(({ song, count, lastDate }) => {
+    const pct = count > 0 ? Math.max(6, Math.round((count / maxCount) * 100)) : 0;
+    const subText = lastDate
+      ? `${escapeHtml(song.artist)} · Zuletzt ${formatDateNumeric(lastDate)}`
+      : `${escapeHtml(song.artist)} · Noch nie gesungen`;
+
+    return `
+      <li class="stats-row ${count === 0 ? 'is-zero' : ''}">
+        <div class="stats-row-top">
+          <div class="stats-song-info">
+            <div class="stats-song-title">${escapeHtml(song.title)}</div>
+            <div class="stats-song-sub">${subText}</div>
+          </div>
+          <span class="stats-count">${count}×</span>
+        </div>
+        <div class="stats-bar-track" aria-hidden="true">
+          <div class="stats-bar-fill" style="width: ${pct}%"></div>
+        </div>
+      </li>
+    `;
+  }).join('');
+}
+
 function renderHistory() {
   const allSaved = Object.values(state.history)
     .filter((s) => s && Array.isArray(s.songIds) && s.songIds.length > 0)
@@ -719,51 +839,52 @@ function renderHistory() {
   if (filtered.length === 0) {
     els.historyList.innerHTML = '';
     els.historyEmpty.hidden = false;
-    return;
-  }
+  } else {
+    els.historyEmpty.hidden = true;
+    els.historyList.innerHTML = filtered.map((session) => {
+      const isOpen = state.openHistoryDates.has(session.date);
+      const typeLabel = session.type === 'konzert' ? 'Konzert' : 'Probe';
+      const songsMarkup = session.songIds.map((id) => {
+        const song = songById.get(id);
+        if (!song) return '';
+        return `<li><strong>${escapeHtml(song.title)}</strong> – ${escapeHtml(song.artist)}</li>`;
+      }).join('');
 
-  els.historyEmpty.hidden = true;
-  els.historyList.innerHTML = filtered.map((session) => {
-    const isOpen = state.openHistoryDates.has(session.date);
-    const typeLabel = session.type === 'konzert' ? 'Konzert' : 'Probe';
-    const songsMarkup = session.songIds.map((id) => {
-      const song = songById.get(id);
-      if (!song) return '';
-      return `<li><strong>${escapeHtml(song.title)}</strong> – ${escapeHtml(song.artist)}</li>`;
-    }).join('');
-
-    return `
-      <article class="history-card ${isOpen ? 'is-open' : ''}">
-        <button
-          type="button"
-          class="history-card-head"
-          data-action="toggle-history"
-          data-date="${session.date}"
-          aria-expanded="${isOpen}"
-        >
-          <div>
-            <div class="history-date">${escapeHtml(formatDateLong(session.date))}</div>
-            <div class="history-sub">
-              <span class="badge ${session.type === 'konzert' ? 'inverted' : ''}">${typeLabel}</span>
-              <span>${session.songIds.length} ${session.songIds.length === 1 ? 'Lied' : 'Lieder'}</span>
-              ${session.label ? `<span>· ${escapeHtml(session.label)}</span>` : ''}
+      return `
+        <article class="history-card ${isOpen ? 'is-open' : ''}">
+          <button
+            type="button"
+            class="history-card-head"
+            data-action="toggle-history"
+            data-date="${session.date}"
+            aria-expanded="${isOpen}"
+          >
+            <div>
+              <div class="history-date">${escapeHtml(formatDateLong(session.date))}</div>
+              <div class="history-sub">
+                <span class="badge ${session.type === 'konzert' ? 'inverted' : ''}">${typeLabel}</span>
+                <span>${session.songIds.length} ${session.songIds.length === 1 ? 'Lied' : 'Lieder'}</span>
+                ${session.label ? `<span>· ${escapeHtml(session.label)}</span>` : ''}
+              </div>
+            </div>
+            <svg class="history-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="6 9 12 15 18 9"></polyline>
+            </svg>
+          </button>
+          <div class="history-card-body">
+            <ol class="history-songs">${songsMarkup}</ol>
+            <div class="history-actions">
+              <button type="button" class="btn btn-ghost" data-action="copy-history" data-date="${session.date}">Kopieren</button>
+              <button type="button" class="btn btn-ghost" data-action="load-history" data-date="${session.date}">Bearbeiten</button>
+              <button type="button" class="btn btn-ghost" data-action="delete-history" data-date="${session.date}">Löschen</button>
             </div>
           </div>
-          <svg class="history-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <polyline points="6 9 12 15 18 9"></polyline>
-          </svg>
-        </button>
-        <div class="history-card-body">
-          <ol class="history-songs">${songsMarkup}</ol>
-          <div class="history-actions">
-            <button type="button" class="btn btn-ghost" data-action="copy-history" data-date="${session.date}">Kopieren</button>
-            <button type="button" class="btn btn-ghost" data-action="load-history" data-date="${session.date}">Bearbeiten</button>
-            <button type="button" class="btn btn-ghost" data-action="delete-history" data-date="${session.date}">Löschen</button>
-          </div>
-        </div>
-      </article>
-    `;
-  }).join('');
+        </article>
+      `;
+    }).join('');
+  }
+
+  renderHistoryStats(allSaved);
 }
 
 function renderAll() {
@@ -1181,6 +1302,23 @@ function bindEvents() {
       state.historyFilter = chip.dataset.historyFilter;
       renderHistory();
     });
+  });
+
+  els.statsFilterChips.forEach((chip) => {
+    chip.addEventListener('click', () => {
+      state.statsFilter = chip.dataset.statsFilter;
+      renderHistory();
+    });
+  });
+
+  els.statsSortSelect.addEventListener('change', (e) => {
+    state.statsSort = e.target.value === 'asc' ? 'asc' : 'desc';
+    renderHistory();
+  });
+
+  els.statsToggleAllBtn.addEventListener('click', () => {
+    state.statsShowAll = !state.statsShowAll;
+    renderHistory();
   });
 
   els.historyList.addEventListener('click', async (e) => {

@@ -269,6 +269,33 @@
           <p class="empty-desc">Speichere eine fertige Setlist unter „Tagesliste“, um sie hier dauerhaft in der Historie festzuhalten.</p>
         </div>
 
+        <section class="stats-section" aria-labelledby="stats-heading">
+          <div class="stats-section-head">
+            <h3 id="stats-heading" class="stats-section-title">Statistik</h3>
+            <span id="stats-meta-label" class="badge-mono">0 Tage ausgewertet</span>
+          </div>
+
+          <div class="filter-row">
+            <div class="chip-group" role="group" aria-label="Statistik filtern">
+              <button type="button" class="chip stats-filter-chip" data-stats-filter="all" aria-pressed="true">Alle</button>
+              <button type="button" class="chip stats-filter-chip" data-stats-filter="probe" aria-pressed="false">Proben</button>
+              <button type="button" class="chip stats-filter-chip" data-stats-filter="konzert" aria-pressed="false">Konzerte</button>
+            </div>
+
+            <select id="stats-sort" class="sort-select" aria-label="Statistik sortieren">
+              <option value="desc">Häufigste</option>
+              <option value="asc">Selten / 0×</option>
+            </select>
+          </div>
+
+          <ul id="stats-list" class="stats-list" aria-label="Auswertung gesungener Lieder"></ul>
+          <p id="stats-empty" class="stats-empty-note" hidden>Noch keine vergangenen Einträge in der Historie.</p>
+
+          <div class="stats-toggle-wrap">
+            <button type="button" id="stats-toggle-all-btn" class="btn btn-ghost btn-full" hidden>Alle 27 Lieder anzeigen</button>
+          </div>
+        </section>
+
         <div class="backup-card">
           <h3 class="backup-title">Anmerkungen, Liedtexte &amp; Backup (JSON)</h3>
           <p class="backup-desc">

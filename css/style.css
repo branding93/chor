@@ -1325,6 +1325,129 @@ textarea:focus-visible {
   gap: 8px;
 }
 
+/* History Statistik Section */
+.stats-section {
+  margin-top: 18px;
+  padding: 15px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: linear-gradient(180deg, #141418 0%, #101013 100%);
+}
+
+.stats-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.stats-section-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-primary);
+}
+
+.stats-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.stats-row {
+  padding: 9px 11px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: var(--radius-xs);
+  background: rgba(9, 9, 11, 0.65);
+}
+
+.stats-row.is-zero {
+  opacity: 0.65;
+}
+
+.stats-row-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.stats-song-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.stats-song-title {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stats-song-sub {
+  margin-top: 2px;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stats-count {
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.stats-row.is-zero .stats-count {
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.stats-bar-track {
+  margin-top: 7px;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.stats-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent-solid);
+  transition: width var(--transition-smooth);
+}
+
+.stats-empty-note {
+  margin: 12px 0 0;
+  padding: 16px 12px;
+  border: 1px dashed var(--border-subtle);
+  border-radius: var(--radius-xs);
+  text-align: center;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.stats-toggle-wrap {
+  margin-top: 10px;
+}
+
 .backup-card {
   margin-top: 18px;
   padding: 15px;
