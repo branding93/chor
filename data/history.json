@@ -1,20 +1,6 @@
 {
   "app": "Metal Chor Historie",
   "schemaVersion": 1,
-  "updatedAt": "2026-12-30T00:08:52.941Z",
-  "history": {
-    "2026-12-15": {
-      "date": "2026-12-15",
-      "type": "probe",
-      "label": "",
-      "dayNote": "",
-      "songIds": [
-        "symphony-of-destruction",
-        "enter-sandman",
-        "eye-of-the-tiger"
-      ],
-      "songNotes": {},
-      "savedAt": "2026-12-29T22:21:51.599Z"
-    }
-  }
+  "updatedAt": "2026-12-30T00:08:56.830Z",
+  "history": {}
 }
