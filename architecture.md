@@ -82,6 +82,7 @@ flowchart LR
     1. `#note-sheet-backdrop`: Lied-Anmerkung bearbeiten + Statusaktionen (`Archivieren` bzw. `Reaktivieren` & `Löschen`).
     2. `#lyrics-sheet-backdrop`: Liedtext-Lesemodus (inkl. `A−` / `A+` Schriftgröße) und Editor.
     3. `#day-note-sheet-backdrop`: Tagesbezogene Anmerkung zu einem einzelnen Lied (aus Tagesliste oder Historie).
+    4. `#add-song-sheet-backdrop`: Neues Lied zum Repertoire hinzufügen (Pflichtfelder Titel & Band/Interpret, optionale Anmerkung, Duplikat-Prüfung).
 
 ### `js/storage.js`
 - Zentrale `STORAGE_KEYS`-Registry für `localStorage`.
@@ -95,8 +96,8 @@ flowchart LR
 - **Lesezugriff (`fetchRemoteHistory`, `fetchRemoteRepertoire`)**:
   - Ruft auf GitHub Pages (oder mit Token) zuerst die GitHub Contents API mit `cache: 'no-store'` ab, um GitHub-Pages-Build-Verzögerungen zu vermeiden.
   - Fällt bei Offline-Betrieb, Rate-Limit oder lokalem Preview ohne Token nahtlos auf die relative Datei `./data/history.json` bzw. `./data/repertoire.json` zurück.
-- **Schreibzugriff (`pushRemoteHistory`, `pushRemoteRepertoire`)**:
-  - Liest vor jedem `PUT` die aktuelle Datei-`sha` per `GET`, formatiert das JSON deterministisch und committet direkt auf Branch `main`.
+- **Schreibzugriff (`pushRemoteHistory`, `pushRemoteRepertoire`, `pushRemoteNotes`)**:
+  - Liest vor jedem `PUT` die aktuelle Datei-`sha` per `GET`, formatiert das JSON deterministisch und committet direkt auf Branch `main` (inkl. automatischem 1× Retry bei HTTP `409`).
   - Differenzierte Fehlerbehandlung für `401` (Token ungültig), `403` (fehlende Schreibrechte), `409` (Konflikt) und Offline-Zustände.
 - **Verbindungstest (`testGitHubConnection`)**: Prüft Repository-Zugriff und `permissions.push` ohne Test-Commits zu erzeugen.
 
@@ -109,13 +110,13 @@ flowchart LR
 
 ## 5. Funktionale Bereiche & Statusmodell
 
-### 5.1 Repertoire & Statusmodell (`aktiv`, `inaktiv`, `gelöscht`)
+### 5.1 Repertoire, Neuanlage & Statusmodell (`aktiv`, `inaktiv`, `gelöscht`)
 
 Jedes Lied besitzt einen definierten Lebenszyklus-Status:
 
 ```mermaid
 stateDiagram-v2
-  [*] --> aktiv : Standard in data/repertoire.json
+  [*] --> aktiv : Standard / Neues Lied hinzufügen
   aktiv --> inaktiv : Aktion "Archivieren"
   inaktiv --> aktiv : Aktion "Reaktivieren"
   inaktiv --> gelöscht : Aktion "Löschen" (Soft Delete, mit Bestätigung)
@@ -127,6 +128,7 @@ stateDiagram-v2
 | **`inaktiv`** | Separat unten im auf-/zuklappbaren Bereich **Archiviert** | Nein | Statistik sichtbar; in Historie erhalten |
 | **`gelöscht`** | Vollständig im Frontend ausgeblendet (Soft Delete) | Nein | Aus Statistik ausgeblendet; in bereits gespeicherten Historien-Tagen weiterhin per `songById` auflösbar; im Datenbestand (`data/repertoire.json`) erhalten |
 
+- **Neues Lied hinzufügen:** Über den Button **„Neues Lied hinzufügen“** öffnet sich `#add-song-sheet-backdrop` mit automatischer fortlaufender Nummer (`#28`, …), eindeutigem ID-Slug, Pflichtfeld-Validierung (`Titel`, `Band / Interpret`, jeweils max. 100 Zeichen), Duplikat-Prüfung gegen aktive/archivierte Lieder sowie optionaler Start-Anmerkung. Das neue Lied wird mit Status `aktiv` angelegt und bei vorhandenem Token direkt in `data/repertoire.json` (und bei gesetzter Anmerkung zusätzlich in `data/notes.json`) nach GitHub synchronisiert.
 - **Details pro Lied:** Anmerkungen und Liedtext sind standardmäßig eingeklappt und öffnen sich erst beim Tippen auf das Lied.
 - **Statusaktionen:**
   - Bei aktiven Liedern steht **Archivieren** sowohl im aufgeklappten Detailbereich als auch im Lied-Pop-up (`#note-sheet-backdrop`) bereit.
@@ -141,7 +143,7 @@ stateDiagram-v2
 - **Filter & Sortierung:** Filter nach Anlass (`Alle`, `Proben`, `Konzerte`), **Jahr** und **Monat** (Standard beim Start: aktuelles Jahr & aktueller Monat) sowie Sortierung (`Neueste zuerst`, `Älteste zuerst`, `Meiste Lieder`) mit Monatsüberschriften.
 - **Tages-Anmerkungen:** Generelle Tages-Anmerkungen und Lied-Tagesnotizen werden direkt in den Historieneinträgen angezeigt und können dort unmittelbar bearbeitet werden.
 - **Statistik (auf-/zuklappbar):** Wertet immer **alle** vergangenen und heutigen gespeicherten Tage über sämtliche Jahre hinweg aus (unabhängig vom Jahr/Monat-Filter der Liste), mit eigenem Anlass-Filter (`Alle`, `Proben`, `Konzerte`) und Sortierung (`Häufigste` / `Selten / 0×`).
-- **Export & Import:** Dedizierter Export für `notes.json`, `lyrics.json`, vollständiges JSON-Backup (`schemaVersion: 4`, inkl. `songStatuses`, ohne GitHub-Token) sowie JSON-Import.
+- **Export & Import:** Dedizierter Export für `notes.json`, `lyrics.json`, vollständiges JSON-Backup (`schemaVersion: 5`, inkl. `repertoire` & `songStatuses`, ohne GitHub-Token) sowie JSON-Import.
 
 ---
 
@@ -215,6 +217,7 @@ stateDiagram-v2
 | `metalChor_customNotes_v1` | Lokale Abweichungen gegenüber `data/notes.json` |
 | `metalChor_lyrics_v1` | Lokal bearbeitete Liedtexte gegenüber `data/lyrics.json` |
 | `metalChor_songStatuses_v1` | Lokale Statusänderungen (`aktiv`, `inaktiv`, `gelöscht`) |
+| `metalChor_customSongs_v1` | Lokal neu angelegte Lieder (bis zur Bestätigung durch GitHub-Sync) |
 | `metalChor_prefs_v1` | UI-Präferenzen (`lastType`, `sort`, `lyricsFontSize`) |
 | `metalChor_githubSync_v1` | Sync-Konfiguration inkl. lokalem GitHub-Token, `lastSyncAt`, `pendingSync` |
 
@@ -228,8 +231,9 @@ stateDiagram-v2
   - Der Token wird **ausschließlich** im `localStorage` des jeweiligen Geräts gespeichert (`metalChor_githubSync_v1`), erscheint niemals im Quellcode und wird beim JSON-Backup-Export bewusst **nicht** mitexportiert.
 - **Auto-Sync-Auslöser:**
   - `data/history.json`: Speichern einer Tagesliste, Bearbeiten/Entfernen einer Lied-Tagesnotiz an einem gespeicherten Tag, Löschen eines Historieneintrags, Historien-Import.
-  - `data/repertoire.json`: Archivieren, Reaktivieren oder Soft-Löschen eines Liedes sowie Import von Song-Status.
-  - **Initiales Verbinden & manueller Push:** Beim erstmaligen Hinterlegen eines Tokens werden sowohl lokale Historieneinträge als auch lokale Statusänderungen mit dem zentralen Stand zusammengeführt und hochgeladen; **„Jetzt pushen“** überträgt stets beide Dateien (`data/history.json` & `data/repertoire.json`).
+  - `data/repertoire.json`: **Neues Lied hinzufügen**, Archivieren, Reaktivieren oder Soft-Löschen eines Liedes sowie Import von Repertoire/Status.
+  - `data/notes.json`: Optional automatisch aktualisiert, wenn ein neu angelegtes Lied direkt mit einer Start-Anmerkung gespeichert wird.
+  - **Initiales Verbinden & manueller Push:** Beim erstmaligen Hinterlegen eines Tokens werden sowohl lokale Historieneinträge als auch lokal angelegte Lieder und Statusänderungen mit dem zentralen Stand zusammengeführt und hochgeladen; **„Jetzt pushen“** überträgt stets beide Dateien (`data/history.json` & `data/repertoire.json`).
 - **Konflikt- & Offline-Resilienz:** Alle GitHub-Schreibvorgänge laufen sequenziell über eine Push-Queue (`enqueueGitHubPush`) und wiederholen bei HTTP `409` einmalig automatisch mit frischer Datei-`sha`. Schlägt ein Push offline fehl, bleiben Änderungen im `localStorage` erhalten und `pendingHistorySync` bzw. `pendingRepertoireSync` wird gesetzt, sodass später über **„Jetzt pushen“** nachsynchronisiert werden kann.
 
 ---

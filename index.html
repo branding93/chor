@@ -135,11 +135,19 @@
             </div>
 
             <select id="repertoire-sort" class="sort-select" aria-label="Sortierung">
-              <option value="nr">Nr. 1–27</option>
+              <option id="sort-option-nr" value="nr">Nr. 1–27</option>
               <option value="title">Titel A–Z</option>
               <option value="artist">Band A–Z</option>
             </select>
           </div>
+
+          <button type="button" id="add-song-btn" class="btn btn-secondary btn-full add-song-trigger">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+            <span>Neues Lied hinzufügen</span>
+          </button>
         </div>
 
         <div id="repertoire-groups" class="repertoire-groups">
@@ -696,6 +704,77 @@
         <button type="button" id="day-note-clear-btn" class="btn btn-secondary" hidden>Entfernen</button>
         <button type="button" id="day-note-save-btn" class="btn btn-primary">Für den Tag speichern</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Add Song Bottom Sheet (Repertoire) -->
+  <div id="add-song-sheet-backdrop" class="sheet-backdrop" role="dialog" aria-modal="true" aria-labelledby="add-song-sheet-title" aria-hidden="true">
+    <div class="sheet-dialog">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-head">
+        <div>
+          <div class="sheet-meta-line">
+            <div id="add-song-nr-preview" class="sheet-song-nr">#28</div>
+            <span class="badge">Aktiv</span>
+          </div>
+          <h2 id="add-song-sheet-title" class="sheet-title">Neues Lied hinzufügen</h2>
+          <p class="sheet-artist">Repertoire erweitern</p>
+        </div>
+        <button type="button" id="add-song-close-btn" class="sheet-close" aria-label="Schließen">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <form id="add-song-form" class="add-song-form" novalidate>
+        <div class="form-field">
+          <label class="note-field-label" for="add-song-title-input">Titel <span class="required-mark" aria-hidden="true">*</span></label>
+          <input
+            type="text"
+            id="add-song-title-input"
+            class="sheet-text-input"
+            placeholder="z. B. Master of Puppets"
+            maxlength="100"
+            required
+            autocomplete="off"
+          />
+          <p id="add-song-title-error" class="field-error" hidden></p>
+        </div>
+
+        <div class="form-field">
+          <label class="note-field-label" for="add-song-artist-input">Band / Interpret <span class="required-mark" aria-hidden="true">*</span></label>
+          <input
+            type="text"
+            id="add-song-artist-input"
+            class="sheet-text-input"
+            placeholder="z. B. Metallica"
+            maxlength="100"
+            required
+            autocomplete="off"
+          />
+          <p id="add-song-artist-error" class="field-error" hidden></p>
+        </div>
+
+        <div class="form-field">
+          <label class="note-field-label" for="add-song-note-input">Anmerkung (optional)</label>
+          <textarea
+            id="add-song-note-input"
+            class="note-textarea add-song-note-textarea"
+            rows="2"
+            placeholder="Optional: Hinweise zu Einsatz, Dynamik, Stimmverteilung…"
+          ></textarea>
+        </div>
+
+        <p id="add-song-form-error" class="form-error-banner" hidden></p>
+        <p id="add-song-sync-hint" class="add-song-sync-hint"></p>
+
+        <div class="sheet-actions">
+          <button type="button" id="add-song-cancel-btn" class="btn btn-secondary">Abbrechen</button>
+          <button type="submit" id="add-song-submit-btn" class="btn btn-primary">Hinzufügen</button>
+        </div>
+      </form>
     </div>
   </div>
 

@@ -448,3 +448,65 @@ export async function pushRemoteRepertoire(config, repertoireList, commitMessage
     return { ok: false, error: 'Offline – Status lokal gespeichert. Später erneut synchronisieren.' };
   }
 }
+
+const NOTES_PATH = 'data/notes.json';
+
+/**
+ * Commits updated data/notes.json via GitHub Contents API (used when a newly added song includes an initial note).
+ */
+export async function pushRemoteNotes(config, notesPayload, commitMessage = 'Update Metal Chor notes') {
+  if (!config.token) {
+    return { ok: false, error: 'Kein GitHub-Token hinterlegt.' };
+  }
+
+  const jsonString = `${JSON.stringify(notesPayload, null, 2)}\n`;
+  const encodedContent = utf8ToBase64(jsonString);
+
+  try {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let currentSha = null;
+      const getRes = await fetch(buildContentsUrl(config, true, NOTES_PATH), {
+        method: 'GET',
+        headers: buildHeaders(config.token),
+        cache: 'no-store'
+      });
+
+      if (getRes.ok) {
+        const meta = await getRes.json();
+        currentSha = meta && meta.sha ? meta.sha : null;
+      } else if (getRes.status === 401 || getRes.status === 403) {
+        return { ok: false, authError: true, error: 'Keine Schreibberechtigung für data/notes.json.' };
+      } else if (getRes.status !== 404) {
+        return { ok: false, error: `Fehler beim Lesen von notes.json (HTTP ${getRes.status}).` };
+      }
+
+      const body = {
+        message: commitMessage,
+        content: encodedContent,
+        branch: config.branch
+      };
+      if (currentSha) {
+        body.sha = currentSha;
+      }
+
+      const putRes = await fetch(buildContentsUrl(config, false, NOTES_PATH), {
+        method: 'PUT',
+        headers: buildHeaders(config.token, true),
+        body: JSON.stringify(body)
+      });
+
+      if (putRes.status === 409 && attempt === 0) {
+        continue;
+      }
+      if (!putRes.ok) {
+        return { ok: false, error: `Notizen-Sync fehlgeschlagen (HTTP ${putRes.status}).` };
+      }
+
+      return { ok: true, updatedAt: new Date().toISOString() };
+    }
+
+    return { ok: false, conflict: true, error: 'Konflikt beim Speichern der Notizen.' };
+  } catch {
+    return { ok: false, error: 'Offline – Notiz lokal gespeichert.' };
+  }
+}

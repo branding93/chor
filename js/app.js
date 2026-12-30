@@ -17,6 +17,7 @@ import {
   pushRemoteHistory,
   fetchRemoteRepertoire,
   pushRemoteRepertoire,
+  pushRemoteNotes,
   testGitHubConnection
 } from './github-sync.js';
 
@@ -29,6 +30,7 @@ let songById = new Map();
 
 const savedPrefs = loadJSON(STORAGE_KEYS.prefs, {});
 const initialTodayISO = getTodayISO();
+const rawSavedCustomSongs = loadJSON(STORAGE_KEYS.customSongs, []);
 
 const state = {
   activeTab: 'repertoire',
@@ -65,7 +67,8 @@ const state = {
   drafts: loadJSON(STORAGE_KEYS.drafts, {}),
   customNotes: loadJSON(STORAGE_KEYS.notes, {}),
   lyrics: loadJSON(STORAGE_KEYS.lyrics, {}),
-  songStatuses: loadJSON(STORAGE_KEYS.songStatuses, {})
+  songStatuses: loadJSON(STORAGE_KEYS.songStatuses, {}),
+  customSongs: Array.isArray(rawSavedCustomSongs) ? rawSavedCustomSongs : []
 };
 
 const els = {
@@ -92,6 +95,8 @@ const els = {
   countNoted: document.getElementById('count-noted'),
   countLyrics: document.getElementById('count-lyrics'),
   sortSelect: document.getElementById('repertoire-sort'),
+  sortOptionNr: document.getElementById('sort-option-nr'),
+  addSongBtn: document.getElementById('add-song-btn'),
   repertoireGroups: document.getElementById('repertoire-groups'),
   repertoireActiveSection: document.getElementById('repertoire-active-section'),
   repertoireActiveToggle: document.getElementById('repertoire-active-toggle'),
@@ -215,6 +220,20 @@ const els = {
   dayNoteClearBtn: document.getElementById('day-note-clear-btn'),
   dayNoteSaveBtn: document.getElementById('day-note-save-btn'),
   dayNoteCloseBtn: document.getElementById('day-note-close-btn'),
+
+  addSongBackdrop: document.getElementById('add-song-sheet-backdrop'),
+  addSongNrPreview: document.getElementById('add-song-nr-preview'),
+  addSongCloseBtn: document.getElementById('add-song-close-btn'),
+  addSongForm: document.getElementById('add-song-form'),
+  addSongTitleInput: document.getElementById('add-song-title-input'),
+  addSongTitleError: document.getElementById('add-song-title-error'),
+  addSongArtistInput: document.getElementById('add-song-artist-input'),
+  addSongArtistError: document.getElementById('add-song-artist-error'),
+  addSongNoteInput: document.getElementById('add-song-note-input'),
+  addSongFormError: document.getElementById('add-song-form-error'),
+  addSongSyncHint: document.getElementById('add-song-sync-hint'),
+  addSongCancelBtn: document.getElementById('add-song-cancel-btn'),
+  addSongSubmitBtn: document.getElementById('add-song-submit-btn'),
 
   toast: document.getElementById('toast')
 };
@@ -366,6 +385,201 @@ function updateSongStatus(songId, nextStatus) {
   }
 
   return true;
+}
+
+function normalizeSongEntry(raw, fallbackNr = 1) {
+  if (!raw || typeof raw !== 'object') return null;
+  const title = typeof raw.title === 'string' ? raw.title.trim() : '';
+  const artist = typeof raw.artist === 'string' ? raw.artist.trim() : '';
+  const id = typeof raw.id === 'string' ? raw.id.trim() : '';
+  if (!title || !artist || !id) return null;
+  const parsedNr = Number(raw.nr);
+  const nr = Number.isInteger(parsedNr) && parsedNr > 0 ? parsedNr : fallbackNr;
+  return {
+    nr,
+    id,
+    title,
+    artist,
+    status: normalizeSongStatus(raw.status)
+  };
+}
+
+function getNextSongNumber() {
+  return repertoire.reduce((max, s) => Math.max(max, Number(s.nr) || 0), 0) + 1;
+}
+
+function slugifySongId(title) {
+  const base = String(title || '')
+    .toLowerCase()
+    .replace(/ä/g, 'ae')
+    .replace(/ö/g, 'oe')
+    .replace(/ü/g, 'ue')
+    .replace(/ß/g, 'ss')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'song';
+
+  let candidate = base;
+  let suffix = 2;
+  while (songById.has(candidate)) {
+    candidate = `${base}-${suffix}`;
+    suffix++;
+  }
+  return candidate;
+}
+
+function rebuildRepertoireFromBase(baseList, extraList = []) {
+  const merged = [];
+  const seenIds = new Set();
+  let maxNr = 0;
+
+  (Array.isArray(baseList) ? baseList : []).forEach((raw) => {
+    const entry = normalizeSongEntry(raw, maxNr + 1);
+    if (!entry || seenIds.has(entry.id)) return;
+    seenIds.add(entry.id);
+    maxNr = Math.max(maxNr, entry.nr);
+    merged.push(entry);
+  });
+
+  (Array.isArray(extraList) ? extraList : []).forEach((raw) => {
+    const entry = normalizeSongEntry(raw, maxNr + 1);
+    if (!entry || seenIds.has(entry.id)) return;
+    // Falls zwei Geräte offline dieselbe Nummer vergeben haben, fortlaufende Nummer sichern
+    if (merged.some((existing) => existing.nr === entry.nr)) {
+      entry.nr = maxNr + 1;
+    }
+    seenIds.add(entry.id);
+    maxNr = Math.max(maxNr, entry.nr);
+    merged.push(entry);
+  });
+
+  merged.sort((a, b) => a.nr - b.nr);
+  repertoire = merged;
+  songById = new Map(repertoire.map((s) => [s.id, s]));
+}
+
+function clearAddSongValidation() {
+  els.addSongTitleInput.classList.remove('is-invalid');
+  els.addSongArtistInput.classList.remove('is-invalid');
+  els.addSongTitleError.hidden = true;
+  els.addSongTitleError.textContent = '';
+  els.addSongArtistError.hidden = true;
+  els.addSongArtistError.textContent = '';
+  els.addSongFormError.hidden = true;
+  els.addSongFormError.textContent = '';
+}
+
+function openAddSongSheet() {
+  clearAddSongValidation();
+  els.addSongNrPreview.textContent = `#${padNr(getNextSongNumber())}`;
+  els.addSongTitleInput.value = '';
+  els.addSongArtistInput.value = '';
+  els.addSongNoteInput.value = '';
+  els.addSongSyncHint.textContent = state.syncConfig.token
+    ? `Standardstatus: Aktiv · Wird automatisch mit GitHub (${state.syncConfig.owner}/${state.syncConfig.repo}) synchronisiert.`
+    : 'Standardstatus: Aktiv · Wird lokal gespeichert. Für zentrale GitHub-Synchronisierung Token unter Historie → GitHub-Sync hinterlegen.';
+
+  els.addSongBackdrop.classList.add('is-open');
+  els.addSongBackdrop.setAttribute('aria-hidden', 'false');
+  document.body.style.overflow = 'hidden';
+  setTimeout(() => els.addSongTitleInput.focus(), 60);
+}
+
+function closeAddSongSheet() {
+  els.addSongBackdrop.classList.remove('is-open');
+  els.addSongBackdrop.setAttribute('aria-hidden', 'true');
+  document.body.style.overflow = '';
+}
+
+function handleAddSongSubmit(e) {
+  e.preventDefault();
+  clearAddSongValidation();
+
+  const title = els.addSongTitleInput.value.replace(/\s+/g, ' ').trim();
+  const artist = els.addSongArtistInput.value.replace(/\s+/g, ' ').trim();
+  const note = els.addSongNoteInput.value.replace(/\r\n/g, '\n').trim();
+
+  let hasError = false;
+  if (!title) {
+    els.addSongTitleInput.classList.add('is-invalid');
+    els.addSongTitleError.textContent = 'Bitte einen Liedtitel eingeben.';
+    els.addSongTitleError.hidden = false;
+    hasError = true;
+  } else if (title.length > 100) {
+    els.addSongTitleInput.classList.add('is-invalid');
+    els.addSongTitleError.textContent = 'Der Titel darf maximal 100 Zeichen lang sein.';
+    els.addSongTitleError.hidden = false;
+    hasError = true;
+  }
+
+  if (!artist) {
+    els.addSongArtistInput.classList.add('is-invalid');
+    els.addSongArtistError.textContent = 'Bitte eine Band bzw. einen Interpreten eingeben.';
+    els.addSongArtistError.hidden = false;
+    hasError = true;
+  } else if (artist.length > 100) {
+    els.addSongArtistInput.classList.add('is-invalid');
+    els.addSongArtistError.textContent = 'Band / Interpret darf maximal 100 Zeichen lang sein.';
+    els.addSongArtistError.hidden = false;
+    hasError = true;
+  }
+
+  if (hasError) {
+    if (!title) {
+      els.addSongTitleInput.focus();
+    } else {
+      els.addSongArtistInput.focus();
+    }
+    return;
+  }
+
+  // Duplikat-Prüfung gegen aktive und archivierte Lieder
+  const duplicate = repertoire.find((song) => {
+    if (getSongStatus(song.id) === 'gelöscht') return false;
+    return song.title.trim().toLowerCase() === title.toLowerCase()
+      && song.artist.trim().toLowerCase() === artist.toLowerCase();
+  });
+
+  if (duplicate) {
+    const statusLabel = getSongStatus(duplicate.id) === 'inaktiv' ? 'Archiviert' : 'Aktiv';
+    els.addSongFormError.textContent = `„${duplicate.title}“ von ${duplicate.artist} ist bereits im Repertoire vorhanden (Status: ${statusLabel}).`;
+    els.addSongFormError.hidden = false;
+    return;
+  }
+
+  const newSong = {
+    nr: getNextSongNumber(),
+    id: slugifySongId(title),
+    title,
+    artist,
+    status: 'aktiv'
+  };
+
+  repertoire.push(newSong);
+  songById.set(newSong.id, newSong);
+
+  state.customSongs.push({ ...newSong });
+  persistStorage(STORAGE_KEYS.customSongs, state.customSongs);
+
+  if (note) {
+    state.customNotes[newSong.id] = note;
+    persistStorage(STORAGE_KEYS.notes, state.customNotes);
+  }
+
+  state.activeGroupOpen = true;
+  closeAddSongSheet();
+  renderAll();
+  showToast(`„${newSong.title}“ zum Repertoire hinzugefügt.`);
+
+  if (state.syncConfig.token) {
+    syncPushRepertoireToGitHub(`Add song: ${newSong.title} - ${newSong.artist}`, {
+      successToast: `„${newSong.title}“ mit GitHub synchronisiert.`
+    });
+    if (note) {
+      syncPushNotesToGitHub(`Add note for song: ${newSong.title}`);
+    }
+  }
 }
 
 /* ---------- Session & History Helpers ---------- */
@@ -796,6 +1010,10 @@ function renderRepertoire() {
 
   els.searchClearBtn.hidden = !state.search;
   els.sortSelect.value = state.sort;
+  if (els.sortOptionNr) {
+    const maxNr = Math.max(1, getNextSongNumber() - 1);
+    els.sortOptionNr.textContent = `Nr. 1–${maxNr}`;
+  }
 
   const visibleSongs = repertoire.filter((s) => getSongStatus(s.id) !== 'gelöscht');
   const allActiveSongs = visibleSongs.filter((s) => getSongStatus(s.id) === 'aktiv');
@@ -1436,22 +1654,22 @@ async function syncPullFromGitHub({ silent = false } = {}) {
   }
 
   if (repRes && repRes.ok && Array.isArray(repRes.repertoire) && repRes.repertoire.length > 0) {
-    const remoteStatusById = new Map();
-    repRes.repertoire.forEach((s) => {
-      if (s && s.id) {
-        remoteStatusById.set(s.id, normalizeSongStatus(s.status));
-      }
-    });
-    repertoire.forEach((song) => {
-      if (remoteStatusById.has(song.id)) {
-        song.status = remoteStatusById.get(song.id);
-      }
-    });
-    // Wenn keine ausstehenden lokalen Repertoire-Status-Änderungen offen sind und zentrale Daten von GitHub API kamen,
-    // zentrale Status übernehmen.
+    const remoteIds = new Set(repRes.repertoire.map((s) => s && s.id).filter(Boolean));
+    const localExtraSongs = state.syncConfig.pendingRepertoireSync || repRes.source !== 'github-api'
+      ? state.customSongs.filter((s) => s && s.id && !remoteIds.has(s.id))
+      : [];
+
+    rebuildRepertoireFromBase(repRes.repertoire, localExtraSongs);
+
+    // Bereits zentral angekommene eigene Lieder und Status-Overrides bereinigen
     if (!state.syncConfig.pendingRepertoireSync && repRes.source === 'github-api') {
       state.songStatuses = {};
+      state.customSongs = [];
       persistStorage(STORAGE_KEYS.songStatuses, state.songStatuses);
+      persistStorage(STORAGE_KEYS.customSongs, state.customSongs);
+    } else if (state.customSongs.length !== localExtraSongs.length) {
+      state.customSongs = localExtraSongs;
+      persistStorage(STORAGE_KEYS.customSongs, state.customSongs);
     }
   }
 
@@ -1475,15 +1693,16 @@ async function syncPullFromGitHub({ silent = false } = {}) {
 
     if (!silent) {
       const dayCount = Object.keys(state.history).length;
+      const visibleSongCount = repertoire.filter((s) => getSongStatus(s.id) !== 'gelöscht').length;
       const archivedCount = repertoire.filter((s) => getSongStatus(s.id) === 'inaktiv').length;
       const summary = archivedCount > 0
-        ? `${dayCount} ${dayCount === 1 ? 'Tag' : 'Tage'} · ${archivedCount} archiviert`
-        : `${dayCount} ${dayCount === 1 ? 'Tag' : 'Tage'} in der Historie`;
+        ? `${dayCount} ${dayCount === 1 ? 'Tag' : 'Tage'} · ${visibleSongCount} Lieder (${archivedCount} archiviert)`
+        : `${dayCount} ${dayCount === 1 ? 'Tag' : 'Tage'} · ${visibleSongCount} Lieder`;
       state.syncFeedback = {
         text: `Aktueller Stand geladen (${summary}).`,
         isError: false
       };
-      showToast('Historie & Lied-Status von GitHub abgerufen.');
+      showToast('Historie & Repertoire von GitHub abgerufen.');
     }
     renderAll();
     return { ok: true, remoteMap };
@@ -1539,7 +1758,7 @@ function syncPushToGitHub(commitMessage = 'Update Metal Chor history', { silent 
   });
 }
 
-function syncPushRepertoireToGitHub(commitMessage = 'Update Metal Chor repertoire status', { silent = false } = {}) {
+function syncPushRepertoireToGitHub(commitMessage = 'Update Metal Chor repertoire', { silent = false, successToast = 'Repertoire mit GitHub synchronisiert.' } = {}) {
   if (!state.syncConfig.token) return Promise.resolve({ ok: false });
 
   return enqueueGitHubPush(async () => {
@@ -1550,8 +1769,10 @@ function syncPushRepertoireToGitHub(commitMessage = 'Update Metal Chor repertoir
 
     const payload = buildEffectiveRepertoirePayload();
     const pushedStatuses = {};
+    const pushedIds = new Set();
     payload.forEach((song) => {
       pushedStatuses[song.id] = song.status;
+      pushedIds.add(song.id);
     });
 
     const res = await pushRemoteRepertoire(state.syncConfig, payload, commitMessage);
@@ -1563,23 +1784,27 @@ function syncPushRepertoireToGitHub(commitMessage = 'Update Metal Chor repertoir
           song.status = pushedStatuses[song.id];
         }
       });
-      // Lokale Overrides nur für die tatsächlich gepushten Stände bereinigen (Race-Condition-sicher)
+      // Lokale Overrides und lokale Neuanlagen nur für die tatsächlich gepushten Lieder bereinigen (Race-Condition-sicher)
       Object.entries(pushedStatuses).forEach(([id, st]) => {
         if (state.songStatuses[id] === st) {
           delete state.songStatuses[id];
         }
       });
+      state.customSongs = state.customSongs.filter((s) => s && s.id && !pushedIds.has(s.id));
       persistStorage(STORAGE_KEYS.songStatuses, state.songStatuses);
+      persistStorage(STORAGE_KEYS.customSongs, state.customSongs);
 
       state.syncConfig.lastSyncAt = res.updatedAt;
-      updatePendingFlags({ repertoire: Object.keys(state.songStatuses).length > 0 });
+      updatePendingFlags({
+        repertoire: Object.keys(state.songStatuses).length > 0 || state.customSongs.length > 0
+      });
       state.syncFeedback = {
-        text: `Lied-Status erfolgreich in ${state.syncConfig.owner}/${state.syncConfig.repo} gespeichert.`,
+        text: `Repertoire erfolgreich in ${state.syncConfig.owner}/${state.syncConfig.repo} gespeichert.`,
         isError: false
       };
       renderSyncCard();
       if (!silent) {
-        showToast('Lied-Status mit GitHub synchronisiert.');
+        showToast(successToast);
       }
       return { ok: true };
     }
@@ -1591,9 +1816,25 @@ function syncPushRepertoireToGitHub(commitMessage = 'Update Metal Chor repertoir
     };
     renderSyncCard();
     if (!silent) {
-      showToast(res.error || 'Offline – Status lokal gespeichert.');
+      showToast(res.error || 'Offline – Repertoire lokal gespeichert.');
     }
     return { ok: false, error: res.error };
+  });
+}
+
+function syncPushNotesToGitHub(commitMessage = 'Update Metal Chor notes') {
+  if (!state.syncConfig.token) return Promise.resolve({ ok: false });
+
+  return enqueueGitHubPush(async () => {
+    if (!state.syncConfig.token) return { ok: false };
+    const payload = buildNotesJsonPayload();
+    const res = await pushRemoteNotes(state.syncConfig, payload, commitMessage);
+    if (res.ok) {
+      payload.songs.forEach((entry) => {
+        staticNotesById.set(entry.id, entry.note);
+      });
+    }
+    return res;
   });
 }
 
@@ -1606,18 +1847,18 @@ async function syncPushAllToGitHub(commitPrefix = 'Manual sync Metal Chor') {
     return historyRes;
   }
 
-  const repRes = await syncPushRepertoireToGitHub(`${commitPrefix} repertoire status`, { silent: true });
+  const repRes = await syncPushRepertoireToGitHub(`${commitPrefix} repertoire`, { silent: true });
   if (!repRes.ok) {
-    showToast(repRes.error || 'Historie synchronisiert, Status-Sync fehlgeschlagen.');
+    showToast(repRes.error || 'Historie synchronisiert, Repertoire-Sync fehlgeschlagen.');
     return repRes;
   }
 
   state.syncFeedback = {
-    text: `Historie & Lied-Status erfolgreich in ${state.syncConfig.owner}/${state.syncConfig.repo} gespeichert.`,
+    text: `Historie & Repertoire erfolgreich in ${state.syncConfig.owner}/${state.syncConfig.repo} gespeichert.`,
     isError: false
   };
   renderSyncCard();
-  showToast('Historie & Lied-Status mit GitHub synchronisiert.');
+  showToast('Historie & Repertoire mit GitHub synchronisiert.');
   return { ok: true };
 }
 
@@ -1652,9 +1893,10 @@ async function handleSaveGitHubToken() {
   saveSyncConfig(state.syncConfig);
   els.syncTokenInput.value = '';
 
-  // Erst zentralen Stand (Historie & Repertoire-Status) holen und mit lokalen Daten zusammenführen
+  // Erst zentralen Stand (Historie & Repertoire) holen und mit lokalen Daten zusammenführen
   const localHistoryBefore = sanitizeHistoryMap(state.history);
   const localStatusesBefore = { ...state.songStatuses };
+  const localCustomSongsBefore = state.customSongs.slice();
   const [pullHistoryRes, pullRepRes] = await Promise.all([
     fetchRemoteHistory(state.syncConfig),
     fetchRemoteRepertoire(state.syncConfig)
@@ -1670,27 +1912,29 @@ async function handleSaveGitHubToken() {
   state.history = mergedHistory;
   persistStorage(STORAGE_KEYS.history, state.history);
 
-  let hasLocalStatusAdditions = false;
+  let hasLocalRepertoireAdditions = false;
   if (pullRepRes && pullRepRes.ok && Array.isArray(pullRepRes.repertoire) && pullRepRes.repertoire.length > 0) {
-    const remoteStatusById = new Map();
-    pullRepRes.repertoire.forEach((s) => {
-      if (s && s.id) {
-        remoteStatusById.set(s.id, normalizeSongStatus(s.status));
-      }
-    });
+    const remoteIds = new Set(pullRepRes.repertoire.map((s) => s && s.id).filter(Boolean));
+    const newLocalSongs = localCustomSongsBefore.filter((s) => s && s.id && !remoteIds.has(s.id));
+    if (newLocalSongs.length > 0) {
+      hasLocalRepertoireAdditions = true;
+    }
+
+    rebuildRepertoireFromBase(pullRepRes.repertoire, newLocalSongs);
+
     repertoire.forEach((song) => {
-      const remoteSt = remoteStatusById.has(song.id) ? remoteStatusById.get(song.id) : normalizeSongStatus(song.status);
-      song.status = remoteSt;
       const localSt = VALID_SONG_STATUSES.has(localStatusesBefore[song.id]) ? localStatusesBefore[song.id] : null;
-      if (localSt && localSt !== remoteSt) {
-        hasLocalStatusAdditions = true;
-      } else if (localSt && localSt === remoteSt) {
+      if (localSt && localSt !== song.status) {
+        hasLocalRepertoireAdditions = true;
+      } else if (localSt && localSt === song.status) {
         delete state.songStatuses[song.id];
       }
     });
+    state.customSongs = newLocalSongs;
     persistStorage(STORAGE_KEYS.songStatuses, state.songStatuses);
+    persistStorage(STORAGE_KEYS.customSongs, state.customSongs);
   } else {
-    hasLocalStatusAdditions = Object.keys(localStatusesBefore).length > 0;
+    hasLocalRepertoireAdditions = Object.keys(localStatusesBefore).length > 0 || localCustomSongsBefore.length > 0;
   }
 
   let historyFailedError = null;
@@ -1710,16 +1954,18 @@ async function handleSaveGitHubToken() {
     state.syncConfig.pendingHistorySync = false;
   }
 
-  if (hasLocalStatusAdditions) {
+  if (hasLocalRepertoireAdditions) {
     const payload = buildEffectiveRepertoirePayload();
-    const pushRepRes = await pushRemoteRepertoire(state.syncConfig, payload, 'Sync local Metal Chor repertoire status');
+    const pushRepRes = await pushRemoteRepertoire(state.syncConfig, payload, 'Sync local Metal Chor repertoire');
     if (pushRepRes.ok) {
       latestUpdatedAt = pushRepRes.updatedAt;
       repertoire.forEach((song) => {
         song.status = getSongStatus(song.id);
       });
       state.songStatuses = {};
+      state.customSongs = [];
       persistStorage(STORAGE_KEYS.songStatuses, state.songStatuses);
+      persistStorage(STORAGE_KEYS.customSongs, state.customSongs);
       state.syncConfig.pendingRepertoireSync = false;
     } else {
       repertoireFailedError = pushRepRes.error;
@@ -1743,9 +1989,9 @@ async function handleSaveGitHubToken() {
     return;
   }
 
-  if (hasLocalHistoryAdditions || hasLocalStatusAdditions) {
+  if (hasLocalHistoryAdditions || hasLocalRepertoireAdditions) {
     state.syncFeedback = {
-      text: `Verbunden mit ${check.repoFullName} – Historie & Lied-Status synchronisiert.`,
+      text: `Verbunden mit ${check.repoFullName} – Historie & Repertoire synchronisiert.`,
       isError: false
     };
     renderAll();
@@ -1754,7 +2000,7 @@ async function handleSaveGitHubToken() {
   }
 
   state.syncFeedback = {
-    text: `Verbunden mit ${check.repoFullName} (${remoteHistoryKeys.length} ${remoteHistoryKeys.length === 1 ? 'Tag' : 'Tage'} geladen). Auto-Sync für Historie & Lied-Status ist aktiv.`,
+    text: `Verbunden mit ${check.repoFullName} (${remoteHistoryKeys.length} ${remoteHistoryKeys.length === 1 ? 'Tag' : 'Tage'} geladen). Auto-Sync für Historie & Repertoire ist aktiv.`,
     isError: false
   };
   renderAll();
@@ -2475,8 +2721,9 @@ function bindEvents() {
   els.exportJsonBtn.addEventListener('click', () => {
     const payload = {
       app: 'Metal Chor Repertoire',
-      schemaVersion: 4,
+      schemaVersion: 5,
       exportedAt: new Date().toISOString(),
+      repertoire: buildEffectiveRepertoirePayload(),
       songs: buildNotesJsonPayload().songs,
       songStatuses: buildEffectiveSongStatusesMap(),
       customNotes: state.customNotes,
@@ -2502,6 +2749,37 @@ function bindEvents() {
       try {
         const parsed = JSON.parse(String(reader.result || '{}'));
         let importedCount = 0;
+        let importedRepertoireCount = 0;
+
+        // Zuerst ggf. neue Lieder aus Backup/Repertoire-Export importieren, damit Notizen/Historie sie auflösen können
+        const incomingRepertoire = Array.isArray(parsed.repertoire)
+          ? parsed.repertoire
+          : (Array.isArray(parsed) ? parsed : []);
+        if (incomingRepertoire.length > 0) {
+          incomingRepertoire.forEach((entry) => {
+            const normalized = normalizeSongEntry(entry, getNextSongNumber());
+            if (!normalized) return;
+            if (!songById.has(normalized.id)) {
+              if (repertoire.some((existing) => existing.nr === normalized.nr)) {
+                normalized.nr = getNextSongNumber();
+              }
+              repertoire.push(normalized);
+              songById.set(normalized.id, normalized);
+              state.customSongs.push({ ...normalized });
+              importedCount++;
+              importedRepertoireCount++;
+            } else if (VALID_SONG_STATUSES.has(entry.status) && getSongStatus(normalized.id) !== entry.status) {
+              state.songStatuses[normalized.id] = entry.status;
+              importedCount++;
+              importedRepertoireCount++;
+            }
+          });
+          if (importedRepertoireCount > 0) {
+            repertoire.sort((a, b) => a.nr - b.nr);
+            persistStorage(STORAGE_KEYS.customSongs, state.customSongs);
+            persistStorage(STORAGE_KEYS.songStatuses, state.songStatuses);
+          }
+        }
 
         if (parsed.customNotes && typeof parsed.customNotes === 'object') {
           Object.entries(parsed.customNotes).forEach(([id, note]) => {
@@ -2564,27 +2842,17 @@ function bindEvents() {
           }
         }
 
-        let importedStatusCount = 0;
         if (parsed.songStatuses && typeof parsed.songStatuses === 'object' && !Array.isArray(parsed.songStatuses)) {
+          let touchedStatuses = false;
           Object.entries(parsed.songStatuses).forEach(([id, st]) => {
             if (songById.has(id) && VALID_SONG_STATUSES.has(st)) {
               state.songStatuses[id] = st;
               importedCount++;
-              importedStatusCount++;
+              importedRepertoireCount++;
+              touchedStatuses = true;
             }
           });
-          if (importedStatusCount > 0) {
-            persistStorage(STORAGE_KEYS.songStatuses, state.songStatuses);
-          }
-        } else if (Array.isArray(parsed)) {
-          parsed.forEach((entry) => {
-            if (entry && songById.has(entry.id) && VALID_SONG_STATUSES.has(entry.status)) {
-              state.songStatuses[entry.id] = entry.status;
-              importedCount++;
-              importedStatusCount++;
-            }
-          });
-          if (importedStatusCount > 0) {
+          if (touchedStatuses) {
             persistStorage(STORAGE_KEYS.songStatuses, state.songStatuses);
           }
         }
@@ -2619,14 +2887,33 @@ function bindEvents() {
         if (importedHistoryCount > 0 && state.syncConfig.token) {
           syncPushToGitHub('Import Metal Chor history');
         }
-        if (importedStatusCount > 0 && state.syncConfig.token) {
-          syncPushRepertoireToGitHub('Import Metal Chor song statuses', { silent: true });
+        if (importedRepertoireCount > 0 && state.syncConfig.token) {
+          syncPushRepertoireToGitHub('Import Metal Chor repertoire', { silent: true });
         }
       } catch {
         showToast('Ungültige JSON-Datei.');
       }
     };
     reader.readAsText(file, 'utf-8');
+  });
+
+  // Add Song Sheet controls
+  els.addSongBtn.addEventListener('click', openAddSongSheet);
+  els.addSongCloseBtn.addEventListener('click', closeAddSongSheet);
+  els.addSongCancelBtn.addEventListener('click', closeAddSongSheet);
+  els.addSongForm.addEventListener('submit', handleAddSongSubmit);
+  els.addSongTitleInput.addEventListener('input', () => {
+    els.addSongTitleInput.classList.remove('is-invalid');
+    els.addSongTitleError.hidden = true;
+    els.addSongFormError.hidden = true;
+  });
+  els.addSongArtistInput.addEventListener('input', () => {
+    els.addSongArtistInput.classList.remove('is-invalid');
+    els.addSongArtistError.hidden = true;
+    els.addSongFormError.hidden = true;
+  });
+  els.addSongBackdrop.addEventListener('click', (e) => {
+    if (e.target === els.addSongBackdrop) closeAddSongSheet();
   });
 
   els.sheetCloseBtn.addEventListener('click', closeNoteSheet);
@@ -2668,7 +2955,9 @@ function bindEvents() {
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      if (els.dayNoteBackdrop.classList.contains('is-open')) {
+      if (els.addSongBackdrop.classList.contains('is-open')) {
+        closeAddSongSheet();
+      } else if (els.dayNoteBackdrop.classList.contains('is-open')) {
         closeDaySongNoteSheet();
       } else if (els.lyricsBackdrop.classList.contains('is-open')) {
         closeLyricsSheet();
@@ -2738,11 +3027,7 @@ async function init() {
     const notesData = notesRes.ok ? await notesRes.json() : null;
     const lyricsData = lyricsRes.ok ? await lyricsRes.json() : null;
 
-    repertoire = (Array.isArray(repData) ? repData : []).map((song) => ({
-      ...song,
-      status: normalizeSongStatus(song && song.status)
-    }));
-    songById = new Map(repertoire.map((s) => [s.id, s]));
+    rebuildRepertoireFromBase(repData, state.customSongs);
     staticNotesById = parseNotesPayload(notesData);
     staticLyricsById = parseLyricsPayload(lyricsData);
 
@@ -2753,7 +3038,7 @@ async function init() {
 
     renderAll();
 
-    // Zentrale Historie & Repertoire-Status aus GitHub im Hintergrund abrufen
+    // Zentrale Historie & Repertoire aus GitHub im Hintergrund abrufen
     syncPullFromGitHub({ silent: true });
   } catch (err) {
     console.error('Initialisierung fehlgeschlagen:', err);
