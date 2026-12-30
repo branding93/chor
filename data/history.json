@@ -1,8 +1,29 @@
 {
   "app": "Metal Chor Historie",
   "schemaVersion": 1,
-  "updatedAt": "2026-12-30T00:15:28.513Z",
+  "updatedAt": "2026-12-30T00:19:47.677Z",
   "history": {
+    "2026-12-22": {
+      "date": "2026-12-22",
+      "type": "probe",
+      "label": "",
+      "dayNote": "",
+      "songIds": [
+        "schrei-nach-liebe",
+        "raise-your-horns",
+        "we-drink-your-blood",
+        "the-emptiness-machine",
+        "over-the-hills",
+        "killing-in-the-name",
+        "chop-suey",
+        "valhalla-calling",
+        "the-bards-song"
+      ],
+      "songNotes": {
+        "over-the-hills": "Das Lied wurde erwähnt, aber nicht gesungen."
+      },
+      "savedAt": "2026-12-30T00:19:47.380Z"
+    },
     "2026-12-15": {
       "date": "2026-12-15",
       "type": "probe",
