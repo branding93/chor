@@ -1,20 +1,8 @@
 {
   "app": "Metal Chor Historie",
   "schemaVersion": 1,
-  "updatedAt": "2026-12-30T00:08:50.379Z",
+  "updatedAt": "2026-12-30T00:08:52.941Z",
   "history": {
-    "2026-12-22": {
-      "date": "2026-12-22",
-      "type": "probe",
-      "label": "",
-      "dayNote": "",
-      "songIds": [
-        "eye-of-the-tiger",
-        "hearts-on-fire"
-      ],
-      "songNotes": {},
-      "savedAt": "2026-12-29T22:15:14.648Z"
-    },
     "2026-12-15": {
       "date": "2026-12-15",
       "type": "probe",
