@@ -1398,6 +1398,27 @@ function renderSyncCard() {
     : 'github_pat_…';
 }
 
+let gitHubPushChain = Promise.resolve();
+
+function enqueueGitHubPush(taskFn) {
+  const next = gitHubPushChain.then(taskFn, taskFn);
+  gitHubPushChain = next.catch(() => {});
+  return next;
+}
+
+function updatePendingFlags({ history, repertoire: rep } = {}) {
+  if (typeof history === 'boolean') {
+    state.syncConfig.pendingHistorySync = history;
+  }
+  if (typeof rep === 'boolean') {
+    state.syncConfig.pendingRepertoireSync = rep;
+  }
+  state.syncConfig.pendingSync = Boolean(
+    state.syncConfig.pendingHistorySync || state.syncConfig.pendingRepertoireSync
+  );
+  saveSyncConfig(state.syncConfig);
+}
+
 async function syncPullFromGitHub({ silent = false } = {}) {
   if (!silent) {
     state.syncBusy = true;
@@ -1426,9 +1447,9 @@ async function syncPullFromGitHub({ silent = false } = {}) {
         song.status = remoteStatusById.get(song.id);
       }
     });
-    // Wenn keine ungespeicherten Sync-Änderungen offen sind und zentrale Repertoire-Daten von GitHub API kamen,
-    // lokale Status-Overrides abgleichen.
-    if (!state.syncConfig.pendingSync && repRes.source === 'github-api') {
+    // Wenn keine ausstehenden lokalen Repertoire-Status-Änderungen offen sind und zentrale Daten von GitHub API kamen,
+    // zentrale Status übernehmen.
+    if (!state.syncConfig.pendingRepertoireSync && repRes.source === 'github-api') {
       state.songStatuses = {};
       persistStorage(STORAGE_KEYS.songStatuses, state.songStatuses);
     }
@@ -1439,7 +1460,7 @@ async function syncPullFromGitHub({ silent = false } = {}) {
     const hasRemoteData = Object.keys(remoteMap).length > 0 || Boolean(res.updatedAt);
 
     if (hasRemoteData) {
-      if (state.syncConfig.pendingSync) {
+      if (state.syncConfig.pendingHistorySync) {
         state.history = { ...remoteMap, ...state.history };
       } else {
         state.history = remoteMap;
@@ -1453,12 +1474,16 @@ async function syncPullFromGitHub({ silent = false } = {}) {
     }
 
     if (!silent) {
-      const count = Object.keys(state.history).length;
+      const dayCount = Object.keys(state.history).length;
+      const archivedCount = repertoire.filter((s) => getSongStatus(s.id) === 'inaktiv').length;
+      const summary = archivedCount > 0
+        ? `${dayCount} ${dayCount === 1 ? 'Tag' : 'Tage'} · ${archivedCount} archiviert`
+        : `${dayCount} ${dayCount === 1 ? 'Tag' : 'Tage'} in der Historie`;
       state.syncFeedback = {
-        text: `Aktueller Stand geladen (${count} ${count === 1 ? 'Tag' : 'Tage'} in der Historie).`,
+        text: `Aktueller Stand geladen (${summary}).`,
         isError: false
       };
-      showToast('Historie von GitHub abgerufen.');
+      showToast('Historie & Lied-Status von GitHub abgerufen.');
     }
     renderAll();
     return { ok: true, remoteMap };
@@ -1466,7 +1491,7 @@ async function syncPullFromGitHub({ silent = false } = {}) {
 
   if (!silent) {
     state.syncFeedback = {
-      text: res.error || 'Abrufen von GitHub fehlgeschlagen.',
+      text: res.error || (repRes && repRes.error) || 'Abrufen von GitHub fehlgeschlagen.',
       isError: true
     };
     renderSyncCard();
@@ -1475,79 +1500,125 @@ async function syncPullFromGitHub({ silent = false } = {}) {
   return { ok: false, error: res.error };
 }
 
-async function syncPushToGitHub(commitMessage = 'Update Metal Chor history', { silent = false } = {}) {
-  if (!state.syncConfig.token) return { ok: false };
+function syncPushToGitHub(commitMessage = 'Update Metal Chor history', { silent = false } = {}) {
+  if (!state.syncConfig.token) return Promise.resolve({ ok: false });
 
-  state.syncBusy = true;
-  renderSyncCard();
+  return enqueueGitHubPush(async () => {
+    if (!state.syncConfig.token) return { ok: false };
 
-  const res = await pushRemoteHistory(state.syncConfig, state.history, commitMessage);
-  state.syncBusy = false;
+    state.syncBusy = true;
+    renderSyncCard();
 
-  if (res.ok) {
-    state.syncConfig.lastSyncAt = res.updatedAt;
-    state.syncConfig.pendingSync = false;
-    saveSyncConfig(state.syncConfig);
+    const res = await pushRemoteHistory(state.syncConfig, state.history, commitMessage);
+    state.syncBusy = false;
+
+    if (res.ok) {
+      state.syncConfig.lastSyncAt = res.updatedAt;
+      updatePendingFlags({ history: false });
+      state.syncFeedback = {
+        text: `Historie erfolgreich in ${state.syncConfig.owner}/${state.syncConfig.repo} gespeichert.`,
+        isError: false
+      };
+      renderSyncCard();
+      if (!silent) {
+        showToast('Historie mit GitHub synchronisiert.');
+      }
+      return { ok: true };
+    }
+
+    updatePendingFlags({ history: true });
     state.syncFeedback = {
-      text: `Historie erfolgreich in ${state.syncConfig.owner}/${state.syncConfig.repo} gespeichert.`,
-      isError: false
+      text: res.error || 'GitHub-Sync fehlgeschlagen (lokal gespeichert).',
+      isError: true
     };
     renderSyncCard();
     if (!silent) {
-      showToast('Historie mit GitHub synchronisiert.');
+      showToast(res.error || 'Offline – lokal gespeichert.');
     }
-    return { ok: true };
-  }
-
-  state.syncConfig.pendingSync = true;
-  saveSyncConfig(state.syncConfig);
-  state.syncFeedback = {
-    text: res.error || 'GitHub-Sync fehlgeschlagen (lokal gespeichert).',
-    isError: true
-  };
-  renderSyncCard();
-  if (!silent) {
-    showToast(res.error || 'Offline – lokal gespeichert.');
-  }
-  return { ok: false, error: res.error };
+    return { ok: false, error: res.error };
+  });
 }
 
-async function syncPushRepertoireToGitHub(commitMessage = 'Update Metal Chor repertoire status', { silent = false } = {}) {
-  if (!state.syncConfig.token) return { ok: false };
+function syncPushRepertoireToGitHub(commitMessage = 'Update Metal Chor repertoire status', { silent = false } = {}) {
+  if (!state.syncConfig.token) return Promise.resolve({ ok: false });
 
-  state.syncBusy = true;
-  renderSyncCard();
+  return enqueueGitHubPush(async () => {
+    if (!state.syncConfig.token) return { ok: false };
 
-  const payload = buildEffectiveRepertoirePayload();
-  const res = await pushRemoteRepertoire(state.syncConfig, payload, commitMessage);
-  state.syncBusy = false;
+    state.syncBusy = true;
+    renderSyncCard();
 
-  if (res.ok) {
-    repertoire.forEach((song) => {
-      song.status = getSongStatus(song.id);
+    const payload = buildEffectiveRepertoirePayload();
+    const pushedStatuses = {};
+    payload.forEach((song) => {
+      pushedStatuses[song.id] = song.status;
     });
-    state.syncConfig.lastSyncAt = res.updatedAt;
-    state.syncConfig.pendingSync = false;
-    saveSyncConfig(state.syncConfig);
+
+    const res = await pushRemoteRepertoire(state.syncConfig, payload, commitMessage);
+    state.syncBusy = false;
+
+    if (res.ok) {
+      repertoire.forEach((song) => {
+        if (pushedStatuses[song.id]) {
+          song.status = pushedStatuses[song.id];
+        }
+      });
+      // Lokale Overrides nur für die tatsächlich gepushten Stände bereinigen (Race-Condition-sicher)
+      Object.entries(pushedStatuses).forEach(([id, st]) => {
+        if (state.songStatuses[id] === st) {
+          delete state.songStatuses[id];
+        }
+      });
+      persistStorage(STORAGE_KEYS.songStatuses, state.songStatuses);
+
+      state.syncConfig.lastSyncAt = res.updatedAt;
+      updatePendingFlags({ repertoire: Object.keys(state.songStatuses).length > 0 });
+      state.syncFeedback = {
+        text: `Lied-Status erfolgreich in ${state.syncConfig.owner}/${state.syncConfig.repo} gespeichert.`,
+        isError: false
+      };
+      renderSyncCard();
+      if (!silent) {
+        showToast('Lied-Status mit GitHub synchronisiert.');
+      }
+      return { ok: true };
+    }
+
+    updatePendingFlags({ repertoire: true });
     state.syncFeedback = {
-      text: `Repertoire-Status erfolgreich in ${state.syncConfig.owner}/${state.syncConfig.repo} gespeichert.`,
-      isError: false
+      text: res.error || 'Repertoire-Sync fehlgeschlagen (lokal gespeichert).',
+      isError: true
     };
     renderSyncCard();
-    return { ok: true };
+    if (!silent) {
+      showToast(res.error || 'Offline – Status lokal gespeichert.');
+    }
+    return { ok: false, error: res.error };
+  });
+}
+
+async function syncPushAllToGitHub(commitPrefix = 'Manual sync Metal Chor') {
+  if (!state.syncConfig.token) return { ok: false };
+
+  const historyRes = await syncPushToGitHub(`${commitPrefix} history`, { silent: true });
+  if (!historyRes.ok) {
+    showToast(historyRes.error || 'Offline – lokal gespeichert.');
+    return historyRes;
   }
 
-  state.syncConfig.pendingSync = true;
-  saveSyncConfig(state.syncConfig);
+  const repRes = await syncPushRepertoireToGitHub(`${commitPrefix} repertoire status`, { silent: true });
+  if (!repRes.ok) {
+    showToast(repRes.error || 'Historie synchronisiert, Status-Sync fehlgeschlagen.');
+    return repRes;
+  }
+
   state.syncFeedback = {
-    text: res.error || 'Repertoire-Sync fehlgeschlagen (lokal gespeichert).',
-    isError: true
+    text: `Historie & Lied-Status erfolgreich in ${state.syncConfig.owner}/${state.syncConfig.repo} gespeichert.`,
+    isError: false
   };
   renderSyncCard();
-  if (!silent) {
-    showToast(res.error || 'Offline – Status lokal gespeichert.');
-  }
-  return { ok: false, error: res.error };
+  showToast('Historie & Lied-Status mit GitHub synchronisiert.');
+  return { ok: true };
 }
 
 async function handleSaveGitHubToken() {
@@ -1581,51 +1652,109 @@ async function handleSaveGitHubToken() {
   saveSyncConfig(state.syncConfig);
   els.syncTokenInput.value = '';
 
-  // Erst zentralen Stand holen, mit ggf. vorhandenen lokalen Tagen zusammenführen
-  const localBefore = sanitizeHistoryMap(state.history);
-  const pullRes = await fetchRemoteHistory(state.syncConfig);
-  const remoteMap = pullRes.ok ? sanitizeHistoryMap(pullRes.history) : {};
+  // Erst zentralen Stand (Historie & Repertoire-Status) holen und mit lokalen Daten zusammenführen
+  const localHistoryBefore = sanitizeHistoryMap(state.history);
+  const localStatusesBefore = { ...state.songStatuses };
+  const [pullHistoryRes, pullRepRes] = await Promise.all([
+    fetchRemoteHistory(state.syncConfig),
+    fetchRemoteRepertoire(state.syncConfig)
+  ]);
 
-  const merged = { ...remoteMap, ...localBefore };
-  const mergedKeys = Object.keys(merged);
-  const remoteKeys = Object.keys(remoteMap);
-  const hasLocalAdditions = mergedKeys.some((k) => !remoteMap[k])
-    || JSON.stringify(merged) !== JSON.stringify(remoteMap);
+  const remoteHistoryMap = pullHistoryRes.ok ? sanitizeHistoryMap(pullHistoryRes.history) : {};
+  const mergedHistory = { ...remoteHistoryMap, ...localHistoryBefore };
+  const mergedHistoryKeys = Object.keys(mergedHistory);
+  const remoteHistoryKeys = Object.keys(remoteHistoryMap);
+  const hasLocalHistoryAdditions = mergedHistoryKeys.some((k) => !remoteHistoryMap[k])
+    || JSON.stringify(mergedHistory) !== JSON.stringify(remoteHistoryMap);
 
-  state.history = merged;
+  state.history = mergedHistory;
   persistStorage(STORAGE_KEYS.history, state.history);
 
-  if (mergedKeys.length > 0 && hasLocalAdditions) {
-    const pushRes = await pushRemoteHistory(state.syncConfig, state.history, 'Sync local Metal Chor history');
-    state.syncBusy = false;
-    if (pushRes.ok) {
-      state.syncConfig.lastSyncAt = pushRes.updatedAt;
-      state.syncConfig.pendingSync = false;
-      saveSyncConfig(state.syncConfig);
-      state.syncFeedback = {
-        text: `Verbunden mit ${check.repoFullName} – ${mergedKeys.length} ${mergedKeys.length === 1 ? 'Tag' : 'Tage'} synchronisiert.`,
-        isError: false
-      };
-      renderAll();
-      showToast('Mit GitHub verbunden & synchronisiert.');
-      return;
+  let hasLocalStatusAdditions = false;
+  if (pullRepRes && pullRepRes.ok && Array.isArray(pullRepRes.repertoire) && pullRepRes.repertoire.length > 0) {
+    const remoteStatusById = new Map();
+    pullRepRes.repertoire.forEach((s) => {
+      if (s && s.id) {
+        remoteStatusById.set(s.id, normalizeSongStatus(s.status));
+      }
+    });
+    repertoire.forEach((song) => {
+      const remoteSt = remoteStatusById.has(song.id) ? remoteStatusById.get(song.id) : normalizeSongStatus(song.status);
+      song.status = remoteSt;
+      const localSt = VALID_SONG_STATUSES.has(localStatusesBefore[song.id]) ? localStatusesBefore[song.id] : null;
+      if (localSt && localSt !== remoteSt) {
+        hasLocalStatusAdditions = true;
+      } else if (localSt && localSt === remoteSt) {
+        delete state.songStatuses[song.id];
+      }
+    });
+    persistStorage(STORAGE_KEYS.songStatuses, state.songStatuses);
+  } else {
+    hasLocalStatusAdditions = Object.keys(localStatusesBefore).length > 0;
+  }
+
+  let historyFailedError = null;
+  let repertoireFailedError = null;
+  let latestUpdatedAt = pullHistoryRes.updatedAt || new Date().toISOString();
+
+  if (mergedHistoryKeys.length > 0 && hasLocalHistoryAdditions) {
+    const pushHistRes = await pushRemoteHistory(state.syncConfig, state.history, 'Sync local Metal Chor history');
+    if (pushHistRes.ok) {
+      latestUpdatedAt = pushHistRes.updatedAt;
+      state.syncConfig.pendingHistorySync = false;
+    } else {
+      historyFailedError = pushHistRes.error;
+      state.syncConfig.pendingHistorySync = true;
     }
-    state.syncConfig.pendingSync = true;
-    saveSyncConfig(state.syncConfig);
+  } else {
+    state.syncConfig.pendingHistorySync = false;
+  }
+
+  if (hasLocalStatusAdditions) {
+    const payload = buildEffectiveRepertoirePayload();
+    const pushRepRes = await pushRemoteRepertoire(state.syncConfig, payload, 'Sync local Metal Chor repertoire status');
+    if (pushRepRes.ok) {
+      latestUpdatedAt = pushRepRes.updatedAt;
+      repertoire.forEach((song) => {
+        song.status = getSongStatus(song.id);
+      });
+      state.songStatuses = {};
+      persistStorage(STORAGE_KEYS.songStatuses, state.songStatuses);
+      state.syncConfig.pendingRepertoireSync = false;
+    } else {
+      repertoireFailedError = pushRepRes.error;
+      state.syncConfig.pendingRepertoireSync = true;
+    }
+  } else {
+    state.syncConfig.pendingRepertoireSync = false;
+  }
+
+  state.syncBusy = false;
+  state.syncConfig.lastSyncAt = latestUpdatedAt;
+  updatePendingFlags();
+
+  if (historyFailedError || repertoireFailedError) {
+    const errText = historyFailedError || repertoireFailedError;
     state.syncFeedback = {
-      text: `Verbunden mit ${check.repoFullName}, aber Upload fehlgeschlagen: ${pushRes.error}`,
+      text: `Verbunden mit ${check.repoFullName}, aber Upload fehlgeschlagen: ${errText}`,
       isError: true
     };
     renderAll();
     return;
   }
 
-  state.syncBusy = false;
-  state.syncConfig.lastSyncAt = pullRes.updatedAt || new Date().toISOString();
-  state.syncConfig.pendingSync = false;
-  saveSyncConfig(state.syncConfig);
+  if (hasLocalHistoryAdditions || hasLocalStatusAdditions) {
+    state.syncFeedback = {
+      text: `Verbunden mit ${check.repoFullName} – Historie & Lied-Status synchronisiert.`,
+      isError: false
+    };
+    renderAll();
+    showToast('Mit GitHub verbunden & synchronisiert.');
+    return;
+  }
+
   state.syncFeedback = {
-    text: `Verbunden mit ${check.repoFullName} (${remoteKeys.length} ${remoteKeys.length === 1 ? 'Tag' : 'Tage'} geladen). Auto-Sync ist aktiv.`,
+    text: `Verbunden mit ${check.repoFullName} (${remoteHistoryKeys.length} ${remoteHistoryKeys.length === 1 ? 'Tag' : 'Tage'} geladen). Auto-Sync für Historie & Lied-Status ist aktiv.`,
     isError: false
   };
   renderAll();
@@ -1633,10 +1762,9 @@ async function handleSaveGitHubToken() {
 }
 
 function handleClearGitHubToken() {
-  if (!window.confirm('GitHub-Token von diesem Gerät entfernen? Deine lokale Historie bleibt erhalten.')) return;
+  if (!window.confirm('GitHub-Token von diesem Gerät entfernen? Deine lokalen Daten bleiben erhalten.')) return;
   state.syncConfig.token = '';
-  state.syncConfig.pendingSync = false;
-  saveSyncConfig(state.syncConfig);
+  updatePendingFlags({ history: false, repertoire: false });
   els.syncTokenInput.value = '';
   state.syncFeedback = {
     text: 'Token entfernt. Die App arbeitet auf diesem Gerät im Lesemodus.',
@@ -2316,11 +2444,8 @@ function bindEvents() {
     syncPullFromGitHub({ silent: false });
   });
 
-  els.syncPushBtn.addEventListener('click', async () => {
-    const historyRes = await syncPushToGitHub('Manual sync Metal Chor history');
-    if (historyRes.ok && Object.keys(state.songStatuses || {}).length > 0) {
-      await syncPushRepertoireToGitHub('Manual sync Metal Chor repertoire status', { silent: true });
-    }
+  els.syncPushBtn.addEventListener('click', () => {
+    syncPushAllToGitHub('Manual sync Metal Chor');
   });
 
   els.syncSaveTokenBtn.addEventListener('click', handleSaveGitHubToken);

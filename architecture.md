@@ -229,7 +229,8 @@ stateDiagram-v2
 - **Auto-Sync-Auslöser:**
   - `data/history.json`: Speichern einer Tagesliste, Bearbeiten/Entfernen einer Lied-Tagesnotiz an einem gespeicherten Tag, Löschen eines Historieneintrags, Historien-Import.
   - `data/repertoire.json`: Archivieren, Reaktivieren oder Soft-Löschen eines Liedes sowie Import von Song-Status.
-- **Offline-Resilienz:** Schlägt ein Push offline fehl, bleiben Änderungen vollständig im `localStorage` erhalten und `pendingSync` wird gesetzt, sodass später über **„Jetzt pushen“** nachsynchronisiert werden kann.
+  - **Initiales Verbinden & manueller Push:** Beim erstmaligen Hinterlegen eines Tokens werden sowohl lokale Historieneinträge als auch lokale Statusänderungen mit dem zentralen Stand zusammengeführt und hochgeladen; **„Jetzt pushen“** überträgt stets beide Dateien (`data/history.json` & `data/repertoire.json`).
+- **Konflikt- & Offline-Resilienz:** Alle GitHub-Schreibvorgänge laufen sequenziell über eine Push-Queue (`enqueueGitHubPush`) und wiederholen bei HTTP `409` einmalig automatisch mit frischer Datei-`sha`. Schlägt ein Push offline fehl, bleiben Änderungen im `localStorage` erhalten und `pendingHistorySync` bzw. `pendingRepertoireSync` wird gesetzt, sodass später über **„Jetzt pushen“** nachsynchronisiert werden kann.
 
 ---
 

@@ -7,11 +7,17 @@ export const DEFAULT_SYNC_CONFIG = {
   path: 'data/history.json',
   token: '',
   lastSyncAt: null,
-  pendingSync: false
+  pendingSync: false,
+  pendingHistorySync: false,
+  pendingRepertoireSync: false
 };
 
 export function loadSyncConfig() {
   const saved = loadJSON(STORAGE_KEYS.githubSync, {});
+  const pendingHistorySync = typeof saved.pendingHistorySync === 'boolean'
+    ? saved.pendingHistorySync
+    : Boolean(saved.pendingSync);
+  const pendingRepertoireSync = Boolean(saved.pendingRepertoireSync);
   return {
     owner: typeof saved.owner === 'string' && saved.owner.trim() ? saved.owner.trim() : DEFAULT_SYNC_CONFIG.owner,
     repo: typeof saved.repo === 'string' && saved.repo.trim() ? saved.repo.trim() : DEFAULT_SYNC_CONFIG.repo,
@@ -19,11 +25,15 @@ export function loadSyncConfig() {
     path: typeof saved.path === 'string' && saved.path.trim() ? saved.path.trim() : DEFAULT_SYNC_CONFIG.path,
     token: typeof saved.token === 'string' ? saved.token.trim() : '',
     lastSyncAt: typeof saved.lastSyncAt === 'string' ? saved.lastSyncAt : null,
-    pendingSync: Boolean(saved.pendingSync)
+    pendingHistorySync,
+    pendingRepertoireSync,
+    pendingSync: pendingHistorySync || pendingRepertoireSync
   };
 }
 
 export function saveSyncConfig(config) {
+  const pendingHistorySync = Boolean(config.pendingHistorySync);
+  const pendingRepertoireSync = Boolean(config.pendingRepertoireSync);
   return saveJSON(STORAGE_KEYS.githubSync, {
     owner: config.owner || DEFAULT_SYNC_CONFIG.owner,
     repo: config.repo || DEFAULT_SYNC_CONFIG.repo,
@@ -31,7 +41,9 @@ export function saveSyncConfig(config) {
     path: config.path || DEFAULT_SYNC_CONFIG.path,
     token: config.token || '',
     lastSyncAt: config.lastSyncAt || null,
-    pendingSync: Boolean(config.pendingSync)
+    pendingHistorySync,
+    pendingRepertoireSync,
+    pendingSync: pendingHistorySync || pendingRepertoireSync
   });
 }
 
@@ -211,80 +223,86 @@ export async function pushRemoteHistory(config, historyMap, commitMessage = 'Upd
     return { ok: false, error: 'Kein GitHub-Token hinterlegt.' };
   }
 
-  try {
-    // 1. Fetch current SHA so GitHub Contents API accepts the update cleanly
-    let currentSha = null;
-    const getRes = await fetch(buildContentsUrl(config, true), {
-      method: 'GET',
-      headers: buildHeaders(config.token),
-      cache: 'no-store'
+  // Build deterministic, clean JSON payload sorted by date descending
+  const sortedHistory = {};
+  Object.keys(historyMap || {})
+    .sort((a, b) => b.localeCompare(a))
+    .forEach((dateKey) => {
+      const entry = historyMap[dateKey];
+      if (entry && Array.isArray(entry.songIds) && entry.songIds.length > 0) {
+        sortedHistory[dateKey] = entry;
+      }
     });
 
-    if (getRes.ok) {
-      const meta = await getRes.json();
-      currentSha = meta && meta.sha ? meta.sha : null;
-    } else if (getRes.status === 401) {
-      return { ok: false, authError: true, error: 'GitHub-Token ungültig oder abgelaufen.' };
-    } else if (getRes.status === 403) {
-      return { ok: false, authError: true, error: 'Keine Schreibberechtigung (Contents: Read and write erforderlich).' };
-    } else if (getRes.status !== 404) {
-      return { ok: false, error: `Fehler beim Lesen vor dem Sync (HTTP ${getRes.status}).` };
-    }
-
-    // 2. Build deterministic, clean JSON payload sorted by date descending
-    const sortedHistory = {};
-    Object.keys(historyMap || {})
-      .sort((a, b) => b.localeCompare(a))
-      .forEach((dateKey) => {
-        const entry = historyMap[dateKey];
-        if (entry && Array.isArray(entry.songIds) && entry.songIds.length > 0) {
-          sortedHistory[dateKey] = entry;
-        }
+  try {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let currentSha = null;
+      const getRes = await fetch(buildContentsUrl(config, true), {
+        method: 'GET',
+        headers: buildHeaders(config.token),
+        cache: 'no-store'
       });
 
-    const updatedAt = new Date().toISOString();
-    const payload = {
-      app: 'Metal Chor Historie',
-      schemaVersion: 1,
-      updatedAt,
-      history: sortedHistory
-    };
+      if (getRes.ok) {
+        const meta = await getRes.json();
+        currentSha = meta && meta.sha ? meta.sha : null;
+      } else if (getRes.status === 401) {
+        return { ok: false, authError: true, error: 'GitHub-Token ungültig oder abgelaufen.' };
+      } else if (getRes.status === 403) {
+        return { ok: false, authError: true, error: 'Keine Schreibberechtigung (Contents: Read and write erforderlich).' };
+      } else if (getRes.status !== 404) {
+        return { ok: false, error: `Fehler beim Lesen vor dem Sync (HTTP ${getRes.status}).` };
+      }
 
-    const jsonString = `${JSON.stringify(payload, null, 2)}\n`;
-    const body = {
-      message: commitMessage,
-      content: utf8ToBase64(jsonString),
-      branch: config.branch
-    };
-    if (currentSha) {
-      body.sha = currentSha;
+      const updatedAt = new Date().toISOString();
+      const payload = {
+        app: 'Metal Chor Historie',
+        schemaVersion: 1,
+        updatedAt,
+        history: sortedHistory
+      };
+
+      const jsonString = `${JSON.stringify(payload, null, 2)}\n`;
+      const body = {
+        message: commitMessage,
+        content: utf8ToBase64(jsonString),
+        branch: config.branch
+      };
+      if (currentSha) {
+        body.sha = currentSha;
+      }
+
+      const putRes = await fetch(buildContentsUrl(config, false), {
+        method: 'PUT',
+        headers: buildHeaders(config.token, true),
+        body: JSON.stringify(body)
+      });
+
+      if (putRes.status === 409 && attempt === 0) {
+        continue;
+      }
+      if (putRes.status === 401) {
+        return { ok: false, authError: true, error: 'GitHub-Token ungültig oder abgelaufen.' };
+      }
+      if (putRes.status === 403) {
+        return { ok: false, authError: true, error: 'Token darf nicht schreiben – „Contents: Read and write“ prüfen.' };
+      }
+      if (putRes.status === 409) {
+        return { ok: false, conflict: true, error: 'Konflikt beim Speichern – bitte kurz erneut synchronisieren.' };
+      }
+      if (!putRes.ok) {
+        return { ok: false, error: `Sync fehlgeschlagen (HTTP ${putRes.status}).` };
+      }
+
+      const putData = await putRes.json();
+      return {
+        ok: true,
+        updatedAt,
+        sha: putData && putData.content ? putData.content.sha : null
+      };
     }
 
-    const putRes = await fetch(buildContentsUrl(config, false), {
-      method: 'PUT',
-      headers: buildHeaders(config.token, true),
-      body: JSON.stringify(body)
-    });
-
-    if (putRes.status === 401) {
-      return { ok: false, authError: true, error: 'GitHub-Token ungültig oder abgelaufen.' };
-    }
-    if (putRes.status === 403) {
-      return { ok: false, authError: true, error: 'Token darf nicht schreiben – „Contents: Read and write“ prüfen.' };
-    }
-    if (putRes.status === 409) {
-      return { ok: false, conflict: true, error: 'Konflikt beim Speichern – bitte kurz erneut synchronisieren.' };
-    }
-    if (!putRes.ok) {
-      return { ok: false, error: `Sync fehlgeschlagen (HTTP ${putRes.status}).` };
-    }
-
-    const putData = await putRes.json();
-    return {
-      ok: true,
-      updatedAt,
-      sha: putData && putData.content ? putData.content.sha : null
-    };
+    return { ok: false, conflict: true, error: 'Konflikt beim Speichern – bitte kurz erneut synchronisieren.' };
   } catch {
     return { ok: false, error: 'Offline – lokal gespeichert. Später erneut synchronisieren.' };
   }
@@ -317,6 +335,15 @@ export async function fetchRemoteRepertoire(config) {
             return { ok: true, repertoire: parsed, sha: meta.sha || null, source: 'github-api' };
           }
         }
+      } else if ((res.status === 401 || res.status === 403) && config.token) {
+        return {
+          ok: false,
+          authError: true,
+          status: res.status,
+          error: res.status === 401
+            ? 'GitHub-Token ungültig oder abgelaufen.'
+            : 'Fehlende Berechtigung für dieses Repository.'
+        };
       }
     } catch {
       // Fall back to static ./data/repertoire.json
@@ -346,64 +373,78 @@ export async function pushRemoteRepertoire(config, repertoireList, commitMessage
     return { ok: false, error: 'Kein GitHub-Token hinterlegt.' };
   }
 
+  const normalized = (Array.isArray(repertoireList) ? repertoireList : []).map((song) => ({
+    nr: song.nr,
+    id: song.id,
+    title: song.title,
+    artist: song.artist,
+    status: song.status === 'inaktiv' || song.status === 'gelöscht' ? song.status : 'aktiv'
+  }));
+
+  const jsonString = `${JSON.stringify(normalized, null, 2)}\n`;
+  const encodedContent = utf8ToBase64(jsonString);
+
   try {
-    let currentSha = null;
-    const getRes = await fetch(buildContentsUrl(config, true, REPERTOIRE_PATH), {
-      method: 'GET',
-      headers: buildHeaders(config.token),
-      cache: 'no-store'
-    });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let currentSha = null;
+      const getRes = await fetch(buildContentsUrl(config, true, REPERTOIRE_PATH), {
+        method: 'GET',
+        headers: buildHeaders(config.token),
+        cache: 'no-store'
+      });
 
-    if (getRes.ok) {
-      const meta = await getRes.json();
-      currentSha = meta && meta.sha ? meta.sha : null;
-    } else if (getRes.status === 401) {
-      return { ok: false, authError: true, error: 'GitHub-Token ungültig oder abgelaufen.' };
-    } else if (getRes.status === 403) {
-      return { ok: false, authError: true, error: 'Keine Schreibberechtigung (Contents: Read and write erforderlich).' };
-    } else if (getRes.status !== 404) {
-      return { ok: false, error: `Fehler beim Lesen von repertoire.json (HTTP ${getRes.status}).` };
+      if (getRes.ok) {
+        const meta = await getRes.json();
+        currentSha = meta && meta.sha ? meta.sha : null;
+      } else if (getRes.status === 401) {
+        return { ok: false, authError: true, error: 'GitHub-Token ungültig oder abgelaufen.' };
+      } else if (getRes.status === 403) {
+        return { ok: false, authError: true, error: 'Keine Schreibberechtigung (Contents: Read and write erforderlich).' };
+      } else if (getRes.status !== 404) {
+        return { ok: false, error: `Fehler beim Lesen von repertoire.json (HTTP ${getRes.status}).` };
+      }
+
+      const body = {
+        message: commitMessage,
+        content: encodedContent,
+        branch: config.branch
+      };
+      if (currentSha) {
+        body.sha = currentSha;
+      }
+
+      const putRes = await fetch(buildContentsUrl(config, false, REPERTOIRE_PATH), {
+        method: 'PUT',
+        headers: buildHeaders(config.token, true),
+        body: JSON.stringify(body)
+      });
+
+      if (putRes.status === 409 && attempt === 0) {
+        continue;
+      }
+      if (putRes.status === 401) {
+        return { ok: false, authError: true, error: 'GitHub-Token ungültig oder abgelaufen.' };
+      }
+      if (putRes.status === 403) {
+        return { ok: false, authError: true, error: 'Token darf nicht schreiben – „Contents: Read and write“ prüfen.' };
+      }
+      if (putRes.status === 409) {
+        return { ok: false, conflict: true, error: 'Konflikt beim Speichern – bitte kurz erneut synchronisieren.' };
+      }
+      if (!putRes.ok) {
+        return { ok: false, error: `Repertoire-Sync fehlgeschlagen (HTTP ${putRes.status}).` };
+      }
+
+      const putData = await putRes.json();
+      return {
+        ok: true,
+        updatedAt: new Date().toISOString(),
+        sha: putData && putData.content ? putData.content.sha : null
+      };
     }
 
-    const normalized = (Array.isArray(repertoireList) ? repertoireList : []).map((song) => ({
-      nr: song.nr,
-      id: song.id,
-      title: song.title,
-      artist: song.artist,
-      status: song.status === 'inaktiv' || song.status === 'gelöscht' ? song.status : 'aktiv'
-    }));
-
-    const jsonString = `${JSON.stringify(normalized, null, 2)}\n`;
-    const body = {
-      message: commitMessage,
-      content: utf8ToBase64(jsonString),
-      branch: config.branch
-    };
-    if (currentSha) {
-      body.sha = currentSha;
-    }
-
-    const putRes = await fetch(buildContentsUrl(config, false, REPERTOIRE_PATH), {
-      method: 'PUT',
-      headers: buildHeaders(config.token, true),
-      body: JSON.stringify(body)
-    });
-
-    if (putRes.status === 401) {
-      return { ok: false, authError: true, error: 'GitHub-Token ungültig oder abgelaufen.' };
-    }
-    if (putRes.status === 403) {
-      return { ok: false, authError: true, error: 'Token darf nicht schreiben – „Contents: Read and write“ prüfen.' };
-    }
-    if (putRes.status === 409) {
-      return { ok: false, conflict: true, error: 'Konflikt beim Speichern – bitte kurz erneut synchronisieren.' };
-    }
-    if (!putRes.ok) {
-      return { ok: false, error: `Repertoire-Sync fehlgeschlagen (HTTP ${putRes.status}).` };
-    }
-
-    return { ok: true, updatedAt: new Date().toISOString() };
+    return { ok: false, conflict: true, error: 'Konflikt beim Speichern – bitte kurz erneut synchronisieren.' };
   } catch {
-    return { ok: false, error: 'Offline – lokal gespeichert. Später erneut synchronisieren.' };
+    return { ok: false, error: 'Offline – Status lokal gespeichert. Später erneut synchronisieren.' };
   }
 }
