@@ -1,6 +1,25 @@
 {
   "app": "Metal Chor Historie",
   "schemaVersion": 1,
-  "updatedAt": "2026-12-30T00:08:56.830Z",
-  "history": {}
+  "updatedAt": "2026-12-30T00:15:20.795Z",
+  "history": {
+    "2026-12-15": {
+      "date": "2026-12-15",
+      "type": "probe",
+      "label": "",
+      "dayNote": "",
+      "songIds": [
+        "schrei-nach-liebe",
+        "breaking-the-law",
+        "blitzkrieg-bop",
+        "hearts-on-fire",
+        "raise-your-horns",
+        "we-drink-your-blood",
+        "chop-suey",
+        "valhalla-calling"
+      ],
+      "songNotes": {},
+      "savedAt": "2026-12-30T00:15:20.396Z"
+    }
+  }
 }
