@@ -1,6 +1,44 @@
 {
   "app": "Metal Chor Historie",
   "schemaVersion": 1,
-  "updatedAt": null,
-  "history": {}
+  "updatedAt": "2026-12-30T00:08:35.309Z",
+  "history": {
+    "2026-12-29": {
+      "date": "2026-12-29",
+      "type": "probe",
+      "label": "",
+      "dayNote": "Tzu",
+      "songIds": [
+        "symphony-of-destruction",
+        "enter-sandman"
+      ],
+      "songNotes": {},
+      "savedAt": "2026-12-29T23:24:23.908Z"
+    },
+    "2026-12-22": {
+      "date": "2026-12-22",
+      "type": "probe",
+      "label": "",
+      "dayNote": "",
+      "songIds": [
+        "eye-of-the-tiger",
+        "hearts-on-fire"
+      ],
+      "songNotes": {},
+      "savedAt": "2026-12-29T22:15:14.648Z"
+    },
+    "2026-12-15": {
+      "date": "2026-12-15",
+      "type": "probe",
+      "label": "",
+      "dayNote": "",
+      "songIds": [
+        "symphony-of-destruction",
+        "enter-sandman",
+        "eye-of-the-tiger"
+      ],
+      "songNotes": {},
+      "savedAt": "2026-12-29T22:21:51.599Z"
+    }
+  }
 }
