@@ -1,8 +1,35 @@
 {
   "app": "Metal Chor Historie",
   "schemaVersion": 1,
-  "updatedAt": "2026-12-30T00:19:47.677Z",
+  "updatedAt": "2026-12-30T00:26:32.705Z",
   "history": {
+    "2026-12-29": {
+      "date": "2026-12-29",
+      "type": "probe",
+      "label": "",
+      "dayNote": "",
+      "songIds": [
+        "breaking-the-law",
+        "fear-of-the-dark",
+        "toxicity",
+        "the-emptiness-machine",
+        "holy-diver",
+        "poison",
+        "chop-suey",
+        "the-bards-song",
+        "killing-in-the-name",
+        "valhalla-calling",
+        "rebellion",
+        "numb",
+        "schrei-nach-liebe",
+        "hearts-on-fire",
+        "enter-sandman"
+      ],
+      "songNotes": {
+        "enter-sandman": "Dieses Lied wird als Zugabe gesungen."
+      },
+      "savedAt": "2026-12-30T00:26:32.409Z"
+    },
     "2026-12-22": {
       "date": "2026-12-22",
       "type": "probe",
