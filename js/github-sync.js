@@ -55,8 +55,8 @@ export function base64ToUtf8(base64) {
   return new TextDecoder().decode(bytes);
 }
 
-function buildContentsUrl(config, includeRef = false) {
-  const base = `https://api.github.com/repos/${encodeURIComponent(config.owner)}/${encodeURIComponent(config.repo)}/contents/${config.path}`;
+function buildContentsUrl(config, includeRef = false, filePath = config.path) {
+  const base = `https://api.github.com/repos/${encodeURIComponent(config.owner)}/${encodeURIComponent(config.repo)}/contents/${filePath}`;
   return includeRef ? `${base}?ref=${encodeURIComponent(config.branch)}` : base;
 }
 
@@ -285,6 +285,124 @@ export async function pushRemoteHistory(config, historyMap, commitMessage = 'Upd
       updatedAt,
       sha: putData && putData.content ? putData.content.sha : null
     };
+  } catch {
+    return { ok: false, error: 'Offline – lokal gespeichert. Später erneut synchronisieren.' };
+  }
+}
+
+const REPERTOIRE_PATH = 'data/repertoire.json';
+
+/**
+ * Fetches central data/repertoire.json (including song status: aktiv | inaktiv | gelöscht).
+ */
+export async function fetchRemoteRepertoire(config) {
+  const isLocalHost = typeof window !== 'undefined'
+    && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+  const shouldTryApi = Boolean(config.token) || !isLocalHost;
+
+  if (shouldTryApi) {
+    try {
+      const res = await fetch(buildContentsUrl(config, true, REPERTOIRE_PATH), {
+        method: 'GET',
+        headers: buildHeaders(config.token),
+        cache: 'no-store'
+      });
+
+      if (res.ok) {
+        const meta = await res.json();
+        if (meta && typeof meta.content === 'string') {
+          const decoded = base64ToUtf8(meta.content);
+          const parsed = JSON.parse(decoded);
+          if (Array.isArray(parsed)) {
+            return { ok: true, repertoire: parsed, sha: meta.sha || null, source: 'github-api' };
+          }
+        }
+      }
+    } catch {
+      // Fall back to static ./data/repertoire.json
+    }
+  }
+
+  try {
+    const res = await fetch(`./${REPERTOIRE_PATH}`, { cache: 'no-cache' });
+    if (res.ok) {
+      const parsed = await res.json();
+      if (Array.isArray(parsed)) {
+        return { ok: true, repertoire: parsed, sha: null, source: 'static-file' };
+      }
+    }
+  } catch {
+    // Offline fallback
+  }
+
+  return { ok: false, error: 'Repertoire konnte nicht abgerufen werden.' };
+}
+
+/**
+ * Commits updated data/repertoire.json (including song status changes) via GitHub Contents API.
+ */
+export async function pushRemoteRepertoire(config, repertoireList, commitMessage = 'Update Metal Chor repertoire status') {
+  if (!config.token) {
+    return { ok: false, error: 'Kein GitHub-Token hinterlegt.' };
+  }
+
+  try {
+    let currentSha = null;
+    const getRes = await fetch(buildContentsUrl(config, true, REPERTOIRE_PATH), {
+      method: 'GET',
+      headers: buildHeaders(config.token),
+      cache: 'no-store'
+    });
+
+    if (getRes.ok) {
+      const meta = await getRes.json();
+      currentSha = meta && meta.sha ? meta.sha : null;
+    } else if (getRes.status === 401) {
+      return { ok: false, authError: true, error: 'GitHub-Token ungültig oder abgelaufen.' };
+    } else if (getRes.status === 403) {
+      return { ok: false, authError: true, error: 'Keine Schreibberechtigung (Contents: Read and write erforderlich).' };
+    } else if (getRes.status !== 404) {
+      return { ok: false, error: `Fehler beim Lesen von repertoire.json (HTTP ${getRes.status}).` };
+    }
+
+    const normalized = (Array.isArray(repertoireList) ? repertoireList : []).map((song) => ({
+      nr: song.nr,
+      id: song.id,
+      title: song.title,
+      artist: song.artist,
+      status: song.status === 'inaktiv' || song.status === 'gelöscht' ? song.status : 'aktiv'
+    }));
+
+    const jsonString = `${JSON.stringify(normalized, null, 2)}\n`;
+    const body = {
+      message: commitMessage,
+      content: utf8ToBase64(jsonString),
+      branch: config.branch
+    };
+    if (currentSha) {
+      body.sha = currentSha;
+    }
+
+    const putRes = await fetch(buildContentsUrl(config, false, REPERTOIRE_PATH), {
+      method: 'PUT',
+      headers: buildHeaders(config.token, true),
+      body: JSON.stringify(body)
+    });
+
+    if (putRes.status === 401) {
+      return { ok: false, authError: true, error: 'GitHub-Token ungültig oder abgelaufen.' };
+    }
+    if (putRes.status === 403) {
+      return { ok: false, authError: true, error: 'Token darf nicht schreiben – „Contents: Read and write“ prüfen.' };
+    }
+    if (putRes.status === 409) {
+      return { ok: false, conflict: true, error: 'Konflikt beim Speichern – bitte kurz erneut synchronisieren.' };
+    }
+    if (!putRes.ok) {
+      return { ok: false, error: `Repertoire-Sync fehlgeschlagen (HTTP ${putRes.status}).` };
+    }
+
+    return { ok: true, updatedAt: new Date().toISOString() };
   } catch {
     return { ok: false, error: 'Offline – lokal gespeichert. Später erneut synchronisieren.' };
   }

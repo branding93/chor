@@ -142,7 +142,51 @@
           </div>
         </div>
 
-        <ul id="repertoire-list" class="song-list" aria-label="Repertoire Liste"></ul>
+        <div id="repertoire-groups" class="repertoire-groups">
+          <section id="repertoire-active-section" class="repertoire-group is-open" aria-labelledby="repertoire-active-heading">
+            <button
+              type="button"
+              id="repertoire-active-toggle"
+              class="repertoire-group-head"
+              aria-expanded="true"
+              aria-controls="repertoire-active-body"
+            >
+              <span class="repertoire-group-title-wrap">
+                <h2 id="repertoire-active-heading" class="repertoire-group-title">Aktiv</h2>
+                <span id="repertoire-active-count" class="repertoire-group-count">0 Lieder</span>
+              </span>
+              <svg class="repertoire-group-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </button>
+            <div id="repertoire-active-body" class="repertoire-group-body">
+              <ul id="repertoire-list" class="song-list" aria-label="Aktive Lieder"></ul>
+              <p id="repertoire-active-empty" class="repertoire-group-empty" hidden>Keine aktiven Lieder in dieser Ansicht.</p>
+            </div>
+          </section>
+
+          <section id="repertoire-archived-section" class="repertoire-group repertoire-group--archived" aria-labelledby="repertoire-archived-heading">
+            <button
+              type="button"
+              id="repertoire-archived-toggle"
+              class="repertoire-group-head"
+              aria-expanded="false"
+              aria-controls="repertoire-archived-body"
+            >
+              <span class="repertoire-group-title-wrap">
+                <h2 id="repertoire-archived-heading" class="repertoire-group-title">Archiviert</h2>
+                <span id="repertoire-archived-count" class="repertoire-group-count">0 Lieder</span>
+              </span>
+              <svg class="repertoire-group-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </button>
+            <div id="repertoire-archived-body" class="repertoire-group-body" hidden>
+              <ul id="repertoire-archived-list" class="song-list song-list--archived" aria-label="Archivierte Lieder"></ul>
+              <p id="repertoire-archived-empty" class="repertoire-group-empty" hidden>Keine archivierten Lieder.</p>
+            </div>
+          </section>
+        </div>
 
         <div id="repertoire-empty" class="empty-state" hidden>
           <div class="empty-icon" aria-hidden="true">
@@ -501,7 +545,10 @@
       <div class="sheet-handle" aria-hidden="true"></div>
       <div class="sheet-head">
         <div>
-          <div id="sheet-song-nr" class="sheet-song-nr">#01</div>
+          <div class="sheet-meta-line">
+            <div id="sheet-song-nr" class="sheet-song-nr">#01</div>
+            <span id="sheet-status-badge" class="badge" hidden>Archiviert</span>
+          </div>
           <h2 id="sheet-song-title" class="sheet-title">Song Titel</h2>
           <p id="sheet-song-artist" class="sheet-artist">Band</p>
         </div>
@@ -532,6 +579,36 @@
       <div class="sheet-actions">
         <button type="button" id="sheet-reset-btn" class="btn btn-secondary" hidden>Standard</button>
         <button type="button" id="sheet-save-btn" class="btn btn-primary">Anmerkung speichern</button>
+      </div>
+
+      <div id="sheet-status-zone" class="sheet-status-zone">
+        <button type="button" id="sheet-archive-btn" class="btn btn-secondary btn-full">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="21 8 21 21 3 21 3 8"></polyline>
+            <rect x="1" y="3" width="22" height="5"></rect>
+            <line x1="10" y1="12" x2="14" y2="12"></line>
+          </svg>
+          <span>Archivieren</span>
+        </button>
+        <div id="sheet-archived-actions" class="sheet-archived-actions" hidden>
+          <button type="button" id="sheet-reactivate-btn" class="btn btn-primary">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="1 4 1 10 7 10"></polyline>
+              <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
+            </svg>
+            <span>Reaktivieren</span>
+          </button>
+          <button type="button" id="sheet-delete-btn" class="btn btn-secondary btn-danger-outline">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="3 6 5 6 21 6"></polyline>
+              <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+              <path d="M10 11v6"></path>
+              <path d="M14 11v6"></path>
+              <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+            </svg>
+            <span>Löschen</span>
+          </button>
+        </div>
       </div>
     </div>
   </div>

@@ -3,6 +3,7 @@ export const STORAGE_KEYS = {
   drafts: 'metalChor_drafts_v1',
   notes: 'metalChor_customNotes_v1',
   lyrics: 'metalChor_lyrics_v1',
+  songStatuses: 'metalChor_songStatuses_v1',
   prefs: 'metalChor_prefs_v1',
   githubSync: 'metalChor_githubSync_v1'
 };

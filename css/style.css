@@ -863,6 +863,188 @@ textarea:focus-visible {
   border-color: var(--accent-solid);
 }
 
+.song-note-edit-link.is-muted {
+  border-color: var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+.song-note-edit-link.is-muted:hover {
+  border-color: var(--border-strong);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+}
+
+.song-note-edit-link.is-danger {
+  border-style: dashed;
+  border-color: var(--border-strong);
+  color: var(--text-secondary);
+}
+
+.song-note-edit-link.is-danger:hover {
+  border-style: solid;
+  border-color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text-primary);
+}
+
+/* Repertoire Collapsible Groups (Aktiv / Archiviert) */
+.repertoire-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.repertoire-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.repertoire-group-head {
+  width: 100%;
+  padding: 11px 13px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: linear-gradient(180deg, #16161b 0%, #101013 100%);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  transition: border-color var(--transition-fast), background var(--transition-fast);
+}
+
+.repertoire-group-head:hover {
+  border-color: var(--border-strong);
+  background: linear-gradient(180deg, #1b1b21 0%, #131317 100%);
+}
+
+.repertoire-group--archived .repertoire-group-head {
+  border-style: dashed;
+  background: rgba(17, 17, 20, 0.65);
+}
+
+.repertoire-group--archived.is-open .repertoire-group-head {
+  border-style: solid;
+}
+
+.repertoire-group-title-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+
+.repertoire-group-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 0.98rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--text-primary);
+  line-height: 1.1;
+}
+
+.repertoire-group--archived .repertoire-group-title {
+  color: var(--text-secondary);
+}
+
+.repertoire-group-count {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.repertoire-group-chevron {
+  width: 17px;
+  height: 17px;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+  transition: transform var(--transition-fast);
+}
+
+.repertoire-group.is-open .repertoire-group-chevron {
+  transform: rotate(180deg);
+}
+
+.repertoire-group-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.repertoire-group-empty {
+  margin: 0;
+  padding: 16px 14px;
+  border: 1px dashed var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: rgba(17, 17, 20, 0.35);
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+/* Archived Song Card Variant */
+.song-card.song-card--archived {
+  border-color: rgba(255, 255, 255, 0.08);
+  background: linear-gradient(180deg, #111115 0%, #0d0d10 100%);
+}
+
+.song-card.song-card--archived .song-info-btn {
+  padding-left: 14px;
+}
+
+.song-card.song-card--archived .song-title {
+  color: var(--text-secondary);
+}
+
+.song-card.song-card--archived .song-note-drawer {
+  padding-left: 14px;
+}
+
+.song-archived-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 3px;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.song-drawer-status-bar {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.song-drawer-status-bar--archived {
+  margin-top: 0;
+  margin-bottom: 10px;
+  padding-top: 0;
+  padding-bottom: 10px;
+  border-top: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  justify-content: flex-start;
+}
+
+.song-drawer-status-bar--archived .song-note-edit-link {
+  flex: 1;
+  justify-content: center;
+  min-height: 36px;
+}
+
 /* Section Headers & Cards (Setlist + History) */
 .panel-header-card {
   padding: 16px;
@@ -2103,6 +2285,12 @@ textarea:focus-visible {
   margin-bottom: 3px;
 }
 
+.sheet-meta-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .sheet-actions {
   margin-top: 14px;
   display: flex;
@@ -2112,6 +2300,34 @@ textarea:focus-visible {
 
 .sheet-actions .btn-primary {
   flex: 1;
+}
+
+.sheet-status-zone {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.sheet-archived-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.sheet-archived-actions .btn {
+  width: 100%;
+}
+
+.btn-danger-outline {
+  border-style: dashed;
+  border-color: var(--border-strong);
+  color: var(--text-secondary);
+}
+
+.btn-danger-outline:hover {
+  border-style: solid;
+  border-color: var(--text-primary);
+  color: var(--text-primary);
 }
 
 /* Lyrics Reader & Editor Sheet */

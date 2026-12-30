@@ -15,8 +15,12 @@ import {
   saveSyncConfig,
   fetchRemoteHistory,
   pushRemoteHistory,
+  fetchRemoteRepertoire,
+  pushRemoteRepertoire,
   testGitHubConnection
 } from './github-sync.js';
+
+const VALID_SONG_STATUSES = new Set(['aktiv', 'inaktiv', 'gelöscht']);
 
 let repertoire = [];
 let staticNotesById = new Map();
@@ -33,6 +37,8 @@ const state = {
   search: '',
   filter: 'all',
   sort: savedPrefs.sort || 'nr',
+  activeGroupOpen: true,
+  archivedGroupOpen: false,
   showPreview: false,
   historyFilter: 'all',
   historySort: 'desc',
@@ -58,7 +64,8 @@ const state = {
   history: loadJSON(STORAGE_KEYS.history, {}),
   drafts: loadJSON(STORAGE_KEYS.drafts, {}),
   customNotes: loadJSON(STORAGE_KEYS.notes, {}),
-  lyrics: loadJSON(STORAGE_KEYS.lyrics, {})
+  lyrics: loadJSON(STORAGE_KEYS.lyrics, {}),
+  songStatuses: loadJSON(STORAGE_KEYS.songStatuses, {})
 };
 
 const els = {
@@ -85,7 +92,19 @@ const els = {
   countNoted: document.getElementById('count-noted'),
   countLyrics: document.getElementById('count-lyrics'),
   sortSelect: document.getElementById('repertoire-sort'),
+  repertoireGroups: document.getElementById('repertoire-groups'),
+  repertoireActiveSection: document.getElementById('repertoire-active-section'),
+  repertoireActiveToggle: document.getElementById('repertoire-active-toggle'),
+  repertoireActiveCount: document.getElementById('repertoire-active-count'),
+  repertoireActiveBody: document.getElementById('repertoire-active-body'),
   repertoireList: document.getElementById('repertoire-list'),
+  repertoireActiveEmpty: document.getElementById('repertoire-active-empty'),
+  repertoireArchivedSection: document.getElementById('repertoire-archived-section'),
+  repertoireArchivedToggle: document.getElementById('repertoire-archived-toggle'),
+  repertoireArchivedCount: document.getElementById('repertoire-archived-count'),
+  repertoireArchivedBody: document.getElementById('repertoire-archived-body'),
+  repertoireArchivedList: document.getElementById('repertoire-archived-list'),
+  repertoireArchivedEmpty: document.getElementById('repertoire-archived-empty'),
   repertoireEmpty: document.getElementById('repertoire-empty'),
   resetFiltersBtn: document.getElementById('reset-filters-btn'),
 
@@ -155,6 +174,7 @@ const els = {
 
   sheetBackdrop: document.getElementById('note-sheet-backdrop'),
   sheetSongNr: document.getElementById('sheet-song-nr'),
+  sheetStatusBadge: document.getElementById('sheet-status-badge'),
   sheetSongTitle: document.getElementById('sheet-song-title'),
   sheetSongArtist: document.getElementById('sheet-song-artist'),
   sheetNoteBadge: document.getElementById('sheet-note-badge'),
@@ -164,6 +184,10 @@ const els = {
   sheetResetBtn: document.getElementById('sheet-reset-btn'),
   sheetSaveBtn: document.getElementById('sheet-save-btn'),
   sheetCloseBtn: document.getElementById('sheet-close-btn'),
+  sheetArchiveBtn: document.getElementById('sheet-archive-btn'),
+  sheetArchivedActions: document.getElementById('sheet-archived-actions'),
+  sheetReactivateBtn: document.getElementById('sheet-reactivate-btn'),
+  sheetDeleteBtn: document.getElementById('sheet-delete-btn'),
 
   lyricsBackdrop: document.getElementById('lyrics-sheet-backdrop'),
   lyricsSongNr: document.getElementById('lyrics-song-nr'),
@@ -254,6 +278,94 @@ function getLyrics(songId) {
 
 function isCustomLyrics(songId) {
   return Object.prototype.hasOwnProperty.call(state.lyrics, songId);
+}
+
+/* ---------- Song Status Helpers (aktiv / inaktiv / gelöscht) ---------- */
+function normalizeSongStatus(status) {
+  return VALID_SONG_STATUSES.has(status) ? status : 'aktiv';
+}
+
+function getSongStatus(songId) {
+  if (state.songStatuses && VALID_SONG_STATUSES.has(state.songStatuses[songId])) {
+    return state.songStatuses[songId];
+  }
+  const song = songById.get(songId);
+  return normalizeSongStatus(song && song.status);
+}
+
+function buildEffectiveRepertoirePayload() {
+  return repertoire.map((song) => ({
+    nr: song.nr,
+    id: song.id,
+    title: song.title,
+    artist: song.artist,
+    status: getSongStatus(song.id)
+  }));
+}
+
+function buildEffectiveSongStatusesMap() {
+  const map = {};
+  repertoire.forEach((song) => {
+    map[song.id] = getSongStatus(song.id);
+  });
+  return map;
+}
+
+function updateSongStatus(songId, nextStatus) {
+  const normalized = normalizeSongStatus(nextStatus);
+  const song = songById.get(songId);
+  if (!song) return false;
+
+  const currentStatus = getSongStatus(songId);
+  if (currentStatus === normalized) return false;
+
+  if (normalized === 'gelöscht') {
+    const confirmed = window.confirm(
+      `„${song.title}“ aus der Oberfläche löschen?\n\nDas Lied wird auf den Status „gelöscht“ gesetzt (Soft Delete) und bleibt nur im Datenbestand erhalten.`
+    );
+    if (!confirmed) return false;
+  }
+
+  state.songStatuses[songId] = normalized;
+  persistStorage(STORAGE_KEYS.songStatuses, state.songStatuses);
+  state.expandedSongIds.delete(songId);
+
+  // Wenn ein Lied archiviert oder gelöscht wird und für heute nur ein ungespeicherter Entwurf existiert,
+  // aus der aktuellen ungespeicherten Tagesauswahl entfernen (gespeicherte Historie bleibt unangetastet).
+  if (normalized !== 'aktiv' && !getSavedHistorySession(state.activeDate)) {
+    const draft = state.drafts[state.activeDate];
+    if (draft && Array.isArray(draft.songIds) && draft.songIds.includes(songId)) {
+      updateWorkingDraft((s) => {
+        s.songIds = s.songIds.filter((id) => id !== songId);
+        if (s.songNotes) delete s.songNotes[songId];
+      });
+    }
+  }
+
+  if (state.editingSongId === songId) {
+    closeNoteSheet();
+  }
+
+  renderAll();
+
+  if (normalized === 'inaktiv') {
+    showToast(`„${song.title}“ archiviert.`);
+  } else if (normalized === 'aktiv') {
+    showToast(`„${song.title}“ reaktiviert.`);
+  } else {
+    showToast(`„${song.title}“ gelöscht.`);
+  }
+
+  if (state.syncConfig.token) {
+    const verb = normalized === 'inaktiv'
+      ? 'Archive'
+      : normalized === 'aktiv'
+        ? 'Reactivate'
+        : 'Soft-delete';
+    syncPushRepertoireToGitHub(`${verb} song: ${song.title}`);
+  }
+
+  return true;
 }
 
 /* ---------- Session & History Helpers ---------- */
@@ -516,17 +628,182 @@ function renderHeaderAndNav() {
   });
 }
 
+function renderSongCardMarkup(song, { isArchived, selectedSet }) {
+  const isSelected = !isArchived && selectedSet.has(song.id);
+  const isExpanded = state.expandedSongIds.has(song.id);
+  const note = getEffectiveNote(song.id).trim();
+  const lyrics = getLyrics(song.id).trim();
+  const hasNote = note.length > 0;
+  const hasLyrics = lyrics.length > 0;
+  const hasAnyDetail = hasNote || hasLyrics;
+  const noteSource = isCustomNote(song.id) ? 'Lokal angepasst' : 'Aus notes.json';
+  const lyricsSource = isCustomLyrics(song.id) ? 'Lokal angepasst' : 'Aus lyrics.json';
+  const activeDrawerTab = state.drawerTabs.get(song.id) || 'notes';
+
+  let drawerBodyMarkup = '';
+  if (isExpanded) {
+    const tabContent = activeDrawerTab === 'lyrics'
+      ? (hasLyrics
+        ? `
+            <pre class="song-lyrics-preview">${escapeHtml(lyrics)}</pre>
+            <div class="song-note-drawer-footer">
+              <span class="song-note-source">${lyricsSource}</span>
+              <div class="song-drawer-actions">
+                <button type="button" class="song-note-edit-link is-primary" data-action="open-lyrics-read" data-song-id="${song.id}">Lesemodus</button>
+                <button type="button" class="song-note-edit-link" data-action="open-lyrics-edit" data-song-id="${song.id}">Bearbeiten</button>
+              </div>
+            </div>
+          `
+        : `
+            <p class="song-note-drawer-empty">Noch kein Liedtext hinterlegt (wird nur lokal gespeichert).</p>
+            <div class="song-note-drawer-footer">
+              <span class="song-note-source">Lokal im Browser</span>
+              <button type="button" class="song-note-edit-link" data-action="open-lyrics-edit" data-song-id="${song.id}">Liedtext hinzufügen</button>
+            </div>
+          `)
+      : `
+          ${hasNote
+            ? `<p class="song-note-drawer-text">${escapeHtml(note)}</p>`
+            : '<p class="song-note-drawer-empty">Noch keine Anmerkung hinterlegt.</p>'}
+          <div class="song-note-drawer-footer">
+            <span class="song-note-source">${hasNote ? noteSource : 'Kein Hinweis'}</span>
+            <button type="button" class="song-note-edit-link" data-action="open-note" data-song-id="${song.id}">
+              ${hasNote ? 'Bearbeiten' : 'Anmerkung hinzufügen'}
+            </button>
+          </div>
+        `;
+
+    const archivedTopActions = isArchived
+      ? `
+          <div class="song-drawer-status-bar song-drawer-status-bar--archived">
+            <button type="button" class="song-note-edit-link is-primary" data-action="reactivate-song" data-song-id="${song.id}">Reaktivieren</button>
+            <button type="button" class="song-note-edit-link is-danger" data-action="delete-song" data-song-id="${song.id}">Löschen</button>
+          </div>
+        `
+      : '';
+
+    const activeBottomActions = !isArchived
+      ? `
+          <div class="song-drawer-status-bar">
+            <button type="button" class="song-note-edit-link is-muted" data-action="archive-song" data-song-id="${song.id}">Archivieren</button>
+          </div>
+        `
+      : '';
+
+    drawerBodyMarkup = `
+      <div class="song-note-drawer">
+        ${archivedTopActions}
+        <div class="drawer-tabs" role="tablist" aria-label="Details zu ${escapeHtml(song.title)}">
+          <button
+            type="button"
+            class="drawer-tab-btn"
+            role="tab"
+            aria-selected="${activeDrawerTab === 'notes'}"
+            data-action="switch-drawer-tab"
+            data-song-id="${song.id}"
+            data-drawer-tab="notes"
+          >
+            Anmerkungen${hasNote ? '<span class="drawer-tab-dot" aria-hidden="true"></span>' : ''}
+          </button>
+          <button
+            type="button"
+            class="drawer-tab-btn"
+            role="tab"
+            aria-selected="${activeDrawerTab === 'lyrics'}"
+            data-action="switch-drawer-tab"
+            data-song-id="${song.id}"
+            data-drawer-tab="lyrics"
+          >
+            Liedtext${hasLyrics ? '<span class="drawer-tab-dot" aria-hidden="true"></span>' : ''}
+          </button>
+        </div>
+        ${tabContent}
+        ${activeBottomActions}
+      </div>
+    `;
+  }
+
+  const checkBtnMarkup = isArchived
+    ? ''
+    : `
+        <button
+          type="button"
+          class="song-check-btn"
+          data-action="toggle-song"
+          data-song-id="${song.id}"
+          aria-pressed="${isSelected}"
+          aria-label="${escapeHtml(song.title)} ${isSelected ? 'abwählen' : 'für Tagesliste auswählen'}"
+        >
+          <span class="check-box" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="20 6 9 17 4 12"></polyline>
+            </svg>
+          </span>
+        </button>
+      `;
+
+  return `
+    <li class="song-card ${isArchived ? 'song-card--archived' : ''} ${isSelected ? 'is-selected' : ''} ${isExpanded ? 'is-expanded' : ''}" data-song-id="${song.id}">
+      <div class="song-card-main">
+        ${checkBtnMarkup}
+
+        <button
+          type="button"
+          class="song-info-btn"
+          data-action="toggle-note-panel"
+          data-song-id="${song.id}"
+          aria-expanded="${isExpanded}"
+          aria-label="${isArchived ? `Optionen für archiviertes Lied ${escapeHtml(song.title)}` : `Anmerkungen und Liedtext zu ${escapeHtml(song.title)}`} ${isExpanded ? 'ausblenden' : 'anzeigen'}"
+        >
+          <span class="song-meta">
+            <span class="song-title-line">
+              <span class="song-nr">${padNr(song.nr)}</span>
+              <span class="song-title">${escapeHtml(song.title)}</span>
+              ${isArchived ? '<span class="song-archived-pill">Archiviert</span>' : ''}
+            </span>
+            <span class="song-artist">${escapeHtml(song.artist)}</span>
+          </span>
+        </button>
+
+        <button
+          type="button"
+          class="song-note-btn ${hasAnyDetail ? 'has-note' : ''}"
+          data-action="open-note"
+          data-song-id="${song.id}"
+          aria-label="Details und Status zu ${escapeHtml(song.title)} öffnen"
+          title="${isArchived ? 'Reaktivieren, löschen oder Anmerkung bearbeiten' : (hasNote ? 'Anmerkung bearbeiten / Archivieren' : 'Anmerkung hinzufügen / Archivieren')}"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+            <line x1="16" y1="13" x2="8" y2="13"></line>
+            <line x1="16" y1="17" x2="8" y2="17"></line>
+          </svg>
+          ${hasAnyDetail ? '<span class="note-dot" aria-hidden="true"></span>' : ''}
+        </button>
+      </div>
+
+      ${drawerBodyMarkup}
+    </li>
+  `;
+}
+
 function renderRepertoire() {
   const session = getWorkingSession(state.activeDate);
   const selectedSet = new Set(session.songIds);
   const query = state.search.trim().toLowerCase();
+  const hasFilter = Boolean(query) || state.filter !== 'all';
 
   els.searchClearBtn.hidden = !state.search;
   els.sortSelect.value = state.sort;
 
-  const notedCount = repertoire.filter((s) => getEffectiveNote(s.id).trim().length > 0).length;
-  const lyricsCount = repertoire.filter((s) => getLyrics(s.id).trim().length > 0).length;
-  els.countAll.textContent = String(repertoire.length);
+  const visibleSongs = repertoire.filter((s) => getSongStatus(s.id) !== 'gelöscht');
+  const allActiveSongs = visibleSongs.filter((s) => getSongStatus(s.id) === 'aktiv');
+  const allArchivedSongs = visibleSongs.filter((s) => getSongStatus(s.id) === 'inaktiv');
+
+  const notedCount = visibleSongs.filter((s) => getEffectiveNote(s.id).trim().length > 0).length;
+  const lyricsCount = visibleSongs.filter((s) => getLyrics(s.id).trim().length > 0).length;
+  els.countAll.textContent = String(visibleSongs.length);
   els.countSelected.textContent = String(selectedSet.size);
   els.countNoted.textContent = String(notedCount);
   els.countLyrics.textContent = String(lyricsCount);
@@ -535,7 +812,7 @@ function renderRepertoire() {
     chip.setAttribute('aria-pressed', String(chip.dataset.filter === state.filter));
   });
 
-  let songs = repertoire.filter((song) => {
+  const matchesFilterAndQuery = (song) => {
     const note = getEffectiveNote(song.id).trim();
     const lyrics = getLyrics(song.id).trim();
     if (state.filter === 'selected' && !selectedSet.has(song.id)) return false;
@@ -546,9 +823,9 @@ function renderRepertoire() {
       return haystack.includes(query);
     }
     return true;
-  });
+  };
 
-  songs = songs.slice().sort((a, b) => {
+  const sortSongs = (list) => list.slice().sort((a, b) => {
     if (state.sort === 'title') return a.title.localeCompare(b.title, 'de');
     if (state.sort === 'artist') {
       const cmp = a.artist.localeCompare(b.artist, 'de');
@@ -557,146 +834,59 @@ function renderRepertoire() {
     return a.nr - b.nr;
   });
 
-  if (songs.length === 0) {
-    els.repertoireList.innerHTML = '';
+  const activeSongs = sortSongs(allActiveSongs.filter(matchesFilterAndQuery));
+  const archivedSongs = sortSongs(allArchivedSongs.filter(matchesFilterAndQuery));
+
+  if (hasFilter && activeSongs.length === 0 && archivedSongs.length === 0) {
+    els.repertoireGroups.hidden = true;
     els.repertoireEmpty.hidden = false;
     return;
   }
 
+  els.repertoireGroups.hidden = false;
   els.repertoireEmpty.hidden = true;
-  els.repertoireList.innerHTML = songs.map((song) => {
-    const isSelected = selectedSet.has(song.id);
-    const isExpanded = state.expandedSongIds.has(song.id);
-    const note = getEffectiveNote(song.id).trim();
-    const lyrics = getLyrics(song.id).trim();
-    const hasNote = note.length > 0;
-    const hasLyrics = lyrics.length > 0;
-    const hasAnyDetail = hasNote || hasLyrics;
-    const noteSource = isCustomNote(song.id) ? 'Lokal angepasst' : 'Aus notes.json';
-    const lyricsSource = isCustomLyrics(song.id) ? 'Lokal angepasst' : 'Aus lyrics.json';
-    const activeDrawerTab = state.drawerTabs.get(song.id) || 'notes';
 
-    let drawerBodyMarkup = '';
-    if (isExpanded) {
-      const tabContent = activeDrawerTab === 'lyrics'
-        ? (hasLyrics
-          ? `
-              <pre class="song-lyrics-preview">${escapeHtml(lyrics)}</pre>
-              <div class="song-note-drawer-footer">
-                <span class="song-note-source">${lyricsSource}</span>
-                <div class="song-drawer-actions">
-                  <button type="button" class="song-note-edit-link is-primary" data-action="open-lyrics-read" data-song-id="${song.id}">Lesemodus</button>
-                  <button type="button" class="song-note-edit-link" data-action="open-lyrics-edit" data-song-id="${song.id}">Bearbeiten</button>
-                </div>
-              </div>
-            `
-          : `
-              <p class="song-note-drawer-empty">Noch kein Liedtext hinterlegt (wird nur lokal gespeichert).</p>
-              <div class="song-note-drawer-footer">
-                <span class="song-note-source">Lokal im Browser</span>
-                <button type="button" class="song-note-edit-link" data-action="open-lyrics-edit" data-song-id="${song.id}">Liedtext hinzufügen</button>
-              </div>
-            `)
-        : `
-            ${hasNote
-              ? `<p class="song-note-drawer-text">${escapeHtml(note)}</p>`
-              : '<p class="song-note-drawer-empty">Noch keine Anmerkung hinterlegt.</p>'}
-            <div class="song-note-drawer-footer">
-              <span class="song-note-source">${hasNote ? noteSource : 'Kein Hinweis'}</span>
-              <button type="button" class="song-note-edit-link" data-action="open-note" data-song-id="${song.id}">
-                ${hasNote ? 'Bearbeiten' : 'Anmerkung hinzufügen'}
-              </button>
-            </div>
-          `;
+  // Aktive Gruppe (auf- und zuklappbar)
+  els.repertoireActiveSection.classList.toggle('is-open', state.activeGroupOpen);
+  els.repertoireActiveToggle.setAttribute('aria-expanded', String(state.activeGroupOpen));
+  els.repertoireActiveBody.hidden = !state.activeGroupOpen;
+  els.repertoireActiveCount.textContent = hasFilter && activeSongs.length !== allActiveSongs.length
+    ? `${activeSongs.length} / ${allActiveSongs.length}`
+    : `${allActiveSongs.length} ${allActiveSongs.length === 1 ? 'Lied' : 'Lieder'}`;
 
-      drawerBodyMarkup = `
-        <div class="song-note-drawer">
-          <div class="drawer-tabs" role="tablist" aria-label="Details zu ${escapeHtml(song.title)}">
-            <button
-              type="button"
-              class="drawer-tab-btn"
-              role="tab"
-              aria-selected="${activeDrawerTab === 'notes'}"
-              data-action="switch-drawer-tab"
-              data-song-id="${song.id}"
-              data-drawer-tab="notes"
-            >
-              Anmerkungen${hasNote ? '<span class="drawer-tab-dot" aria-hidden="true"></span>' : ''}
-            </button>
-            <button
-              type="button"
-              class="drawer-tab-btn"
-              role="tab"
-              aria-selected="${activeDrawerTab === 'lyrics'}"
-              data-action="switch-drawer-tab"
-              data-song-id="${song.id}"
-              data-drawer-tab="lyrics"
-            >
-              Liedtext${hasLyrics ? '<span class="drawer-tab-dot" aria-hidden="true"></span>' : ''}
-            </button>
-          </div>
-          ${tabContent}
-        </div>
-      `;
-    }
+  if (activeSongs.length === 0) {
+    els.repertoireList.innerHTML = '';
+    els.repertoireActiveEmpty.hidden = false;
+    els.repertoireActiveEmpty.textContent = allActiveSongs.length === 0
+      ? 'Alle Lieder sind archiviert oder entfernt.'
+      : 'Keine passenden aktiven Lieder.';
+  } else {
+    els.repertoireActiveEmpty.hidden = true;
+    els.repertoireList.innerHTML = activeSongs
+      .map((song) => renderSongCardMarkup(song, { isArchived: false, selectedSet }))
+      .join('');
+  }
 
-    return `
-      <li class="song-card ${isSelected ? 'is-selected' : ''} ${isExpanded ? 'is-expanded' : ''}" data-song-id="${song.id}">
-        <div class="song-card-main">
-          <button
-            type="button"
-            class="song-check-btn"
-            data-action="toggle-song"
-            data-song-id="${song.id}"
-            aria-pressed="${isSelected}"
-            aria-label="${escapeHtml(song.title)} ${isSelected ? 'abwählen' : 'für Tagesliste auswählen'}"
-          >
-            <span class="check-box" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="20 6 9 17 4 12"></polyline>
-              </svg>
-            </span>
-          </button>
+  // Archivierte Gruppe (auf- und zuklappbar)
+  els.repertoireArchivedSection.classList.toggle('is-open', state.archivedGroupOpen);
+  els.repertoireArchivedToggle.setAttribute('aria-expanded', String(state.archivedGroupOpen));
+  els.repertoireArchivedBody.hidden = !state.archivedGroupOpen;
+  els.repertoireArchivedCount.textContent = hasFilter && archivedSongs.length !== allArchivedSongs.length
+    ? `${archivedSongs.length} / ${allArchivedSongs.length}`
+    : `${allArchivedSongs.length} ${allArchivedSongs.length === 1 ? 'Lied' : 'Lieder'}`;
 
-          <button
-            type="button"
-            class="song-info-btn"
-            data-action="toggle-note-panel"
-            data-song-id="${song.id}"
-            aria-expanded="${isExpanded}"
-            aria-label="Anmerkungen und Liedtext zu ${escapeHtml(song.title)} ${isExpanded ? 'ausblenden' : 'anzeigen'}"
-          >
-            <span class="song-meta">
-              <span class="song-title-line">
-                <span class="song-nr">${padNr(song.nr)}</span>
-                <span class="song-title">${escapeHtml(song.title)}</span>
-              </span>
-              <span class="song-artist">${escapeHtml(song.artist)}</span>
-            </span>
-          </button>
-
-          <button
-            type="button"
-            class="song-note-btn ${hasAnyDetail ? 'has-note' : ''}"
-            data-action="open-note"
-            data-song-id="${song.id}"
-            aria-label="Anmerkungen zu ${escapeHtml(song.title)} bearbeiten"
-            title="${hasNote ? 'Anmerkung bearbeiten' : 'Anmerkung hinzufügen'}"
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-              <polyline points="14 2 14 8 20 8"></polyline>
-              <line x1="16" y1="13" x2="8" y2="13"></line>
-              <line x1="16" y1="17" x2="8" y2="17"></line>
-            </svg>
-            ${hasAnyDetail ? '<span class="note-dot" aria-hidden="true"></span>' : ''}
-          </button>
-        </div>
-
-        ${drawerBodyMarkup}
-      </li>
-    `;
-  }).join('');
+  if (archivedSongs.length === 0) {
+    els.repertoireArchivedList.innerHTML = '';
+    els.repertoireArchivedEmpty.hidden = false;
+    els.repertoireArchivedEmpty.textContent = allArchivedSongs.length === 0
+      ? 'Keine archivierten Lieder.'
+      : 'Keine passenden archivierten Lieder.';
+  } else {
+    els.repertoireArchivedEmpty.hidden = true;
+    els.repertoireArchivedList.innerHTML = archivedSongs
+      .map((song) => renderSongCardMarkup(song, { isArchived: true, selectedSet }))
+      .join('');
+  }
 }
 
 function renderSetlist() {
@@ -907,11 +1097,13 @@ function renderHistoryStats(allSaved) {
     });
   });
 
-  const rows = repertoire.map((song) => ({
-    song,
-    count: counts.get(song.id) || 0,
-    lastDate: lastSung.get(song.id) || null
-  }));
+  const rows = repertoire
+    .filter((song) => getSongStatus(song.id) !== 'gelöscht')
+    .map((song) => ({
+      song,
+      count: counts.get(song.id) || 0,
+      lastDate: lastSung.get(song.id) || null
+    }));
 
   rows.sort((a, b) => {
     if (state.statsSort === 'asc') {
@@ -1213,10 +1405,33 @@ async function syncPullFromGitHub({ silent = false } = {}) {
     renderSyncCard();
   }
 
-  const res = await fetchRemoteHistory(state.syncConfig);
+  const [res, repRes] = await Promise.all([
+    fetchRemoteHistory(state.syncConfig),
+    fetchRemoteRepertoire(state.syncConfig)
+  ]);
 
   if (!silent) {
     state.syncBusy = false;
+  }
+
+  if (repRes && repRes.ok && Array.isArray(repRes.repertoire) && repRes.repertoire.length > 0) {
+    const remoteStatusById = new Map();
+    repRes.repertoire.forEach((s) => {
+      if (s && s.id) {
+        remoteStatusById.set(s.id, normalizeSongStatus(s.status));
+      }
+    });
+    repertoire.forEach((song) => {
+      if (remoteStatusById.has(song.id)) {
+        song.status = remoteStatusById.get(song.id);
+      }
+    });
+    // Wenn keine ungespeicherten Sync-Änderungen offen sind und zentrale Repertoire-Daten von GitHub API kamen,
+    // lokale Status-Overrides abgleichen.
+    if (!state.syncConfig.pendingSync && repRes.source === 'github-api') {
+      state.songStatuses = {};
+      persistStorage(STORAGE_KEYS.songStatuses, state.songStatuses);
+    }
   }
 
   if (res.ok) {
@@ -1293,6 +1508,44 @@ async function syncPushToGitHub(commitMessage = 'Update Metal Chor history', { s
   renderSyncCard();
   if (!silent) {
     showToast(res.error || 'Offline – lokal gespeichert.');
+  }
+  return { ok: false, error: res.error };
+}
+
+async function syncPushRepertoireToGitHub(commitMessage = 'Update Metal Chor repertoire status', { silent = false } = {}) {
+  if (!state.syncConfig.token) return { ok: false };
+
+  state.syncBusy = true;
+  renderSyncCard();
+
+  const payload = buildEffectiveRepertoirePayload();
+  const res = await pushRemoteRepertoire(state.syncConfig, payload, commitMessage);
+  state.syncBusy = false;
+
+  if (res.ok) {
+    repertoire.forEach((song) => {
+      song.status = getSongStatus(song.id);
+    });
+    state.syncConfig.lastSyncAt = res.updatedAt;
+    state.syncConfig.pendingSync = false;
+    saveSyncConfig(state.syncConfig);
+    state.syncFeedback = {
+      text: `Repertoire-Status erfolgreich in ${state.syncConfig.owner}/${state.syncConfig.repo} gespeichert.`,
+      isError: false
+    };
+    renderSyncCard();
+    return { ok: true };
+  }
+
+  state.syncConfig.pendingSync = true;
+  saveSyncConfig(state.syncConfig);
+  state.syncFeedback = {
+    text: res.error || 'Repertoire-Sync fehlgeschlagen (lokal gespeichert).',
+    isError: true
+  };
+  renderSyncCard();
+  if (!silent) {
+    showToast(res.error || 'Offline – Status lokal gespeichert.');
   }
   return { ok: false, error: res.error };
 }
@@ -1409,11 +1662,16 @@ function openNoteSheet(songId) {
   const custom = isCustomNote(songId);
   const staticNote = getStaticNote(songId);
   const effectiveNote = getEffectiveNote(songId);
+  const isArchived = getSongStatus(songId) === 'inaktiv';
 
   els.sheetSongNr.textContent = `#${padNr(song.nr)}`;
+  els.sheetStatusBadge.hidden = !isArchived;
   els.sheetSongTitle.textContent = song.title;
   els.sheetSongArtist.textContent = song.artist;
   els.sheetNoteTextarea.value = effectiveNote;
+
+  els.sheetArchiveBtn.hidden = isArchived;
+  els.sheetArchivedActions.hidden = !isArchived;
 
   if (custom) {
     els.sheetNoteBadge.textContent = 'Lokal angepasst';
@@ -1828,7 +2086,17 @@ function bindEvents() {
     renderRepertoire();
   });
 
-  els.repertoireList.addEventListener('click', (e) => {
+  els.repertoireActiveToggle.addEventListener('click', () => {
+    state.activeGroupOpen = !state.activeGroupOpen;
+    renderRepertoire();
+  });
+
+  els.repertoireArchivedToggle.addEventListener('click', () => {
+    state.archivedGroupOpen = !state.archivedGroupOpen;
+    renderRepertoire();
+  });
+
+  const handleRepertoireListClick = (e) => {
     const btn = e.target.closest('button[data-action]');
     if (!btn) return;
     const { action, songId, drawerTab } = btn.dataset;
@@ -1850,8 +2118,17 @@ function bindEvents() {
       openLyricsSheet(songId, 'read');
     } else if (action === 'open-lyrics-edit') {
       openLyricsSheet(songId, 'edit');
+    } else if (action === 'archive-song') {
+      updateSongStatus(songId, 'inaktiv');
+    } else if (action === 'reactivate-song') {
+      updateSongStatus(songId, 'aktiv');
+    } else if (action === 'delete-song') {
+      updateSongStatus(songId, 'gelöscht');
     }
-  });
+  };
+
+  els.repertoireList.addEventListener('click', handleRepertoireListClick);
+  els.repertoireArchivedList.addEventListener('click', handleRepertoireListClick);
 
   els.sessionTitleInput.addEventListener('input', (e) => {
     const val = e.target.value;
@@ -2039,8 +2316,11 @@ function bindEvents() {
     syncPullFromGitHub({ silent: false });
   });
 
-  els.syncPushBtn.addEventListener('click', () => {
-    syncPushToGitHub('Manual sync Metal Chor history');
+  els.syncPushBtn.addEventListener('click', async () => {
+    const historyRes = await syncPushToGitHub('Manual sync Metal Chor history');
+    if (historyRes.ok && Object.keys(state.songStatuses || {}).length > 0) {
+      await syncPushRepertoireToGitHub('Manual sync Metal Chor repertoire status', { silent: true });
+    }
   });
 
   els.syncSaveTokenBtn.addEventListener('click', handleSaveGitHubToken);
@@ -2070,9 +2350,10 @@ function bindEvents() {
   els.exportJsonBtn.addEventListener('click', () => {
     const payload = {
       app: 'Metal Chor Repertoire',
-      schemaVersion: 3,
+      schemaVersion: 4,
       exportedAt: new Date().toISOString(),
       songs: buildNotesJsonPayload().songs,
+      songStatuses: buildEffectiveSongStatusesMap(),
       customNotes: state.customNotes,
       lyrics: state.lyrics,
       history: state.history
@@ -2158,6 +2439,31 @@ function bindEvents() {
           }
         }
 
+        let importedStatusCount = 0;
+        if (parsed.songStatuses && typeof parsed.songStatuses === 'object' && !Array.isArray(parsed.songStatuses)) {
+          Object.entries(parsed.songStatuses).forEach(([id, st]) => {
+            if (songById.has(id) && VALID_SONG_STATUSES.has(st)) {
+              state.songStatuses[id] = st;
+              importedCount++;
+              importedStatusCount++;
+            }
+          });
+          if (importedStatusCount > 0) {
+            persistStorage(STORAGE_KEYS.songStatuses, state.songStatuses);
+          }
+        } else if (Array.isArray(parsed)) {
+          parsed.forEach((entry) => {
+            if (entry && songById.has(entry.id) && VALID_SONG_STATUSES.has(entry.status)) {
+              state.songStatuses[entry.id] = entry.status;
+              importedCount++;
+              importedStatusCount++;
+            }
+          });
+          if (importedStatusCount > 0) {
+            persistStorage(STORAGE_KEYS.songStatuses, state.songStatuses);
+          }
+        }
+
         const importedHistory = parsed.history || parsed.sessions;
         let importedHistoryCount = 0;
         if (importedHistory && typeof importedHistory === 'object') {
@@ -2188,6 +2494,9 @@ function bindEvents() {
         if (importedHistoryCount > 0 && state.syncConfig.token) {
           syncPushToGitHub('Import Metal Chor history');
         }
+        if (importedStatusCount > 0 && state.syncConfig.token) {
+          syncPushRepertoireToGitHub('Import Metal Chor song statuses', { silent: true });
+        }
       } catch {
         showToast('Ungültige JSON-Datei.');
       }
@@ -2198,6 +2507,15 @@ function bindEvents() {
   els.sheetCloseBtn.addEventListener('click', closeNoteSheet);
   els.sheetSaveBtn.addEventListener('click', saveNoteFromSheet);
   els.sheetResetBtn.addEventListener('click', resetNoteFromSheet);
+  els.sheetArchiveBtn.addEventListener('click', () => {
+    if (state.editingSongId) updateSongStatus(state.editingSongId, 'inaktiv');
+  });
+  els.sheetReactivateBtn.addEventListener('click', () => {
+    if (state.editingSongId) updateSongStatus(state.editingSongId, 'aktiv');
+  });
+  els.sheetDeleteBtn.addEventListener('click', () => {
+    if (state.editingSongId) updateSongStatus(state.editingSongId, 'gelöscht');
+  });
   els.sheetBackdrop.addEventListener('click', (e) => {
     if (e.target === els.sheetBackdrop) closeNoteSheet();
   });
@@ -2295,7 +2613,10 @@ async function init() {
     const notesData = notesRes.ok ? await notesRes.json() : null;
     const lyricsData = lyricsRes.ok ? await lyricsRes.json() : null;
 
-    repertoire = Array.isArray(repData) ? repData : [];
+    repertoire = (Array.isArray(repData) ? repData : []).map((song) => ({
+      ...song,
+      status: normalizeSongStatus(song && song.status)
+    }));
     songById = new Map(repertoire.map((s) => [s.id, s]));
     staticNotesById = parseNotesPayload(notesData);
     staticLyricsById = parseLyricsPayload(lyricsData);
@@ -2307,7 +2628,7 @@ async function init() {
 
     renderAll();
 
-    // Zentrale Historie aus GitHub (data/history.json) im Hintergrund abrufen
+    // Zentrale Historie & Repertoire-Status aus GitHub im Hintergrund abrufen
     syncPullFromGitHub({ silent: true });
   } catch (err) {
     console.error('Initialisierung fehlgeschlagen:', err);
